@@ -239,7 +239,8 @@ def test_clean_scan_lets_the_file_through(tmp_path, monkeypatch):
 def test_any_other_scan_result_stops_the_file(tmp_path, monkeypatch, body, message):
     monkeypatch.setattr(sandbox, "CHILD", ["/must-not-start"])
     with pytest.raises(ParseError, match=message):
-        sandbox.parse("a.txt", b"hi", Settings(parse_timeout=1, malware_scan_command=script(tmp_path, body)))
+        limit = 1 if "sleep" in body else 30  # a crash can be slow: some systems save a report first
+        sandbox.parse("a.txt", b"hi", Settings(parse_timeout=limit, malware_scan_command=script(tmp_path, body)))
 
 
 @pytest.mark.parametrize("command", ["/no/such/scanner", "'unclosed", "  "])
