@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ask your documents</title>
 <link rel="stylesheet" href="style.css">
+<script src="answer.js" defer></script>
+<script src="conversations.js" defer></script>
 <script src="app.js" defer></script>
 </head>
 <body>
@@ -12,6 +14,7 @@
   <h1>Ask your documents</h1>
   <nav aria-label="Sections">
     <button id="tab-ask" aria-pressed="true">Ask</button>
+    <button id="tab-saved" aria-pressed="false">Conversations</button>
     <button id="tab-docs" aria-pressed="false">Documents <span id="doc-count"></span></button>
   </nav>
 </header>
@@ -25,7 +28,9 @@
   <p class="error" id="login-error" role="alert"></p>
 </form>
 
+<div id="views">
 <main id="ask" hidden>
+  <div class="row" id="new-row" hidden><button type="button" class="new">New conversation</button></div>
   <section id="thread" aria-label="Questions and results"></section>
   <p id="empty" class="muted"></p>
   <form id="ask-form">
@@ -47,6 +52,18 @@
   </form>
 </main>
 
+<section id="saved" aria-labelledby="saved-title" hidden>
+  <h2 id="saved-title">Conversations</h2>
+  <div class="row">
+    <button type="button" class="new">New conversation</button>
+    <button type="button" class="danger" id="delete-all" hidden>Delete all</button>
+  </div>
+  <p id="saved-note" tabindex="-1"></p>
+  <p id="saved-empty" class="muted">None yet. Your questions and answers are saved here as you ask.</p>
+  <ul id="talks"></ul>
+</section>
+</div>
+
 <main id="docs" hidden>
   <label class="drop" id="drop">
     <input type="file" id="files" multiple class="sr">
@@ -59,7 +76,7 @@
 
 <dialog id="confirm" aria-labelledby="confirm-text"><form method="dialog">
   <p id="confirm-text"></p>
-  <div class="row"><button value="no">Keep it</button><button value="yes" class="danger">Delete</button></div>
+  <div class="row"><button value="no" id="confirm-no"></button><button value="yes" id="confirm-yes" class="danger"></button></div>
 </form></dialog>
 <input type="file" id="replace-file" hidden>
 </body>

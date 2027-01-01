@@ -130,8 +130,14 @@ class Place(Model):
     quote: str
 
 
+class Statement(Model):
+    text: str
+    source_numbers: list[int]
+
+
 class Disagreement(Model):
-    statements: list[str]
+    statements: list[Statement] = Field(description="What the answer says about each side. Empty when too many sentences "
+                                                     "cite these sources to tell which ones disagree")
     places: list[Place]
 
 
@@ -260,7 +266,7 @@ NOTICES = {"uncited": "This answer does not say where it comes from, so do not r
 def human(a: dict) -> HumanAnswer:
     """The reading form of a machine answer."""
     places = {s["number"]: _place(s) for s in a["sources"]}
-    claims = {c["id"]: c["text"] for c in a["claims"]}
+    claims = {c["id"]: Statement(text=_sentence(c["text"]), source_numbers=c["source_numbers"]) for c in a["claims"]}
     notice = NOTICES.get(a["status"], "")
     if a["finish_reason"] == "refusal":
         notice = "The model declined to answer all or part of this question."
@@ -273,12 +279,20 @@ def human(a: dict) -> HumanAnswer:
         status=a["status"], notice=notice, assumption=a["assumption"],
         understood_as=a["standalone_question"] if a["standalone_question"] != a["question"] else "",
         answer=blocks(a["answer"]), cautions=[i["message"] for i in a["issues"] if i["code"] != "uncited"],
-        disagreements=[Disagreement(statements=[plain(blocks(claims[c])) for c in x["claim_ids"] if c in claims],
+        disagreements=[Disagreement(statements=[claims[c] for c in x["claim_ids"] if c in claims] if len(x["claim_ids"]) <= 3 else [],
                                     places=[places[n] for n in x["source_numbers"] if n in places]) for x in a["conflicts"]],
         missing=a["missing"], next_steps=steps, sources=[places[n] for n in sorted(a["citations"]) if n in places],
         also_read=[p for n, p in places.items() if n not in a["citations"]], about=_about(a))
     out.plain_text = as_text(out)
     return out
+
+
+def _sentence(text: str) -> str:
+    """A claim as plain words. A claim can be a table row."""
+    if text.strip().startswith("|"):
+        cells = (plain([Block(type="paragraph", content=c)]) for c in _cells(text))
+        return "; ".join(filter(None, cells))
+    return plain(blocks(text))
 
 
 def _about(a: dict) -> str:
@@ -322,7 +336,7 @@ def as_text(h: HumanAnswer) -> str:
     parts += [f"Check: {c}" for c in h.cautions]
     if h.disagreements:
         parts.append("The documents disagree:\n" + "\n".join(
-            "- " + " / ".join(d.statements or [place(p) for p in d.places]) for d in h.disagreements))
+            "- " + " / ".join([s.text + "".join(f" [{n}]" for n in s.source_numbers) for s in d.statements] or [place(p) for p in d.places]) for d in h.disagreements))
     for title, lines in (("Not in the documents:", h.missing), ("Next steps:", h.next_steps),
                          ("Sources:", [f"[{p.number}] {place(p)}" for p in h.sources])):
         if lines:

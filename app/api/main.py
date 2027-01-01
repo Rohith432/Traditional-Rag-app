@@ -372,9 +372,9 @@ def create_app(settings: Settings | None = None, llm=None, embedder=None, rerank
         base = {"request_id": request.state.id, "question": question, "standalone_question": question}
         # An answer to a follow-up depends on the conversation, so only questions without one are looked up.
         key = None
-        if s.cache and q.use_cache and not q.debug and not history:
+        if s.cache and not q.debug and not history:
             key = cache.key(who, question, cache_parts | q.model_dump(include={"document_ids", "file_types", "top_k", "mode", "rerank"}))
-            if found := cache.get(who, key):
+            if q.use_cache and (found := cache.get(who, key)):  # without it, the new answer replaces the old one
                 out = found | base | {"cached": True, "timings_ms": {"total": ms(start)}}
                 store.audit(who, "ask", status=out["status"], model=llm.signature, cached=True)
                 if q.conversation_id:

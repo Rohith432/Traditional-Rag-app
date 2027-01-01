@@ -33,19 +33,27 @@ function announce(text) {
 }
 
 function showLogin() {
-  for (const id of ["ask", "docs"]) $(id).hidden = true;
+  for (const id of ["ask", "saved", "docs"]) $(id).hidden = true;
   $("login").hidden = false;
   if (config) $("login-error").textContent = "Your access key is no longer accepted. Enter it again.";
   $("key").focus();
 }
 
+// Wide screens show the conversations beside the answer. Elsewhere they are a view of their own.
+const wide = matchMedia("(min-width: 64rem)");
+let view = "ask";
+
 function show(tab) {
   if (!config) return;
+  view = tab === "saved" && wide.matches ? "ask" : tab;
   $("login").hidden = true;
-  for (const name of ["ask", "docs"]) {
-    $(name).hidden = name !== tab;
-    $("tab-" + name).setAttribute("aria-pressed", name === tab);
-  }
+  const offered = config.llm || conversations.length > 0;
+  $("ask").hidden = view !== "ask";
+  $("docs").hidden = view !== "docs";
+  $("saved").hidden = !offered || (view !== "saved" && !(wide.matches && view === "ask"));
+  $("saved").setAttribute("role", view === "saved" ? "main" : "complementary");
+  $("tab-saved").hidden = !offered || wide.matches;
+  for (const name of ["ask", "saved", "docs"]) $("tab-" + name).setAttribute("aria-pressed", String(name === view));
 }
 
 async function start() {
@@ -54,8 +62,13 @@ async function start() {
   $("modes").hidden = !config.llm;
   if (!config.llm) document.querySelector('[name=mode][value=search]').checked = true;
   setMode();
+  const last = remembered();
+  reset(); // another person may have signed in
   await refresh();
-  show(documents.length ? "ask" : "docs");
+  await loadConversations();
+  const reopen = conversations.some((c) => c.id === last);
+  show(documents.length || reopen ? "ask" : "docs");
+  if (reopen) await openConversation(last, false);
 }
 
 // ---------- documents ----------
@@ -91,14 +104,12 @@ async function refresh() {
   const searchable = documents.filter((d) => d.chunk_count);
   fill($("type"), "All types", [...new Set(searchable.map((d) => extension(d.filename)))].sort().map((t) => [t, kind(t)]));
   fillScope();
-  $("empty").textContent = $("thread").childElementCount ? ""
-    : !documents.length ? "Add a document first, then ask about it here."
-    : config.llm ? "Answers come only from your documents, with the passages they rely on. Search shows matching passages without an answer."
-    : "No answer model is set up, so you can search for passages but not ask for answers.";
+  drawEmpty();
   drawList();
   const done = documents.filter((d) => before.has(d.id) && isBusy(before.get(d.id)) && !isBusy(d));
   if (done.length) tell([...done.map((d) => (d.status === "ready" ? `${d.filename} is ready.` : `${d.filename} failed.`)), ...problems].join(" "),
     problems.length > 0 || done.some((d) => d.status === "failed"));
+  for (const d of done) if (d.version > before.get(d.id).version) withdraw(d.id, "replaced");
   if (documents.some(isBusy)) timer = setTimeout(() => refresh().catch(note), 1500);
 }
 
@@ -196,13 +207,20 @@ async function openFile(id, page) {
   } catch (e) { tab.close(); throw e; }
 }
 
-async function remove(d) {
-  $("confirm-text").textContent = `Delete "${d.filename}"? Its passages will no longer be searchable.`;
+async function confirmed(text, yes = "Delete", no = "Keep it") {
+  $("confirm-text").textContent = text;
+  $("confirm-yes").textContent = yes;
+  $("confirm-no").textContent = no;
   $("confirm").returnValue = "";
   $("confirm").showModal();
   await new Promise((done) => $("confirm").addEventListener("close", done, { once: true }));
-  if ($("confirm").returnValue !== "yes") return;
+  return $("confirm").returnValue === "yes";
+}
+
+async function remove(d) {
+  if (!await confirmed(`Delete "${d.filename}"? Its passages will no longer be searchable, and saved answers that used it are removed.`)) return;
   await api(`/documents/${d.id}`, { method: "DELETE" });
+  withdraw(d.id, "deleted");
   await refresh();
   tell(`Deleted ${d.filename}.`);
   $("upload-note").focus(); // the button that had focus is gone
@@ -226,122 +244,13 @@ async function upload(files) {
   } catch (e) { note(e); }
 }
 
-// ---------- questions ----------
-function openSource(article, n) {
-  const box = article.querySelector(`[data-source="${n}"]`);
-  if (!box) return;
-  box.open = true;
-  box.scrollIntoView({ block: "nearest" });
-  box.querySelector("summary").focus();
-}
-
-function answerText(article, text) {
-  return el("p", { className: "answer" }, ...text.split(/(\[\d+\])/).map((part) => {
-    const m = /^\[(\d+)\]$/.exec(part);
-    return m ? el("button", { type: "button", className: "cite", textContent: m[1], ariaLabel: `Show source ${m[1]}`,
-      onclick: () => openSource(article, m[1]) }) : part;
-  }));
-}
-
-const SCORES = { vector: "vector", keyword: "keyword", fused: "combined", rerank: "reranking" };
-const scoreText = (scores) => Object.entries(scores || {}).map(([k, v]) => `${SCORES[k] || k} ${v}`).join(", ");
-const pages = (s) => (s.page_start == null ? "" : s.page_end == null || s.page_end === s.page_start ? String(s.page_start) : `${s.page_start} to ${s.page_end}`);
-
-const parentPages = (s) => pages({ page_start: s.parent_page_start, page_end: s.parent_page_end });
-const onPages = (p) => (p ? `, ${p.includes(" to ") ? "pages" : "page"} ${p}` : "");
-
-const passageParts = (s, forAnswer = false) => [
-  s.parent_text && el("p", { className: "small", textContent: `Matched passage${onPages(pages(s))}` }),
-  el("p", { className: "passage", textContent: s.text }),
-  s.parent_text && s.parent_text !== s.text && el("details", {},
-    el("summary", { textContent: `${forAnswer ? "Show all the text the model read" : "Show the surrounding text"}${onPages(parentPages(s))}` }),
-    el("p", { className: "passage", textContent: s.parent_text })),
-  facts([["Document", s.filename], ["Page", pages(s)], ["Section", s.section],
-    ["Position", s.start == null ? "" : `characters ${s.start} to ${s.end}`], ["Scores", scoreText(s.scores)]])];
-
-function sourceBox(s, { cited = true, preview = false, forAnswer = false } = {}) {
-  const act = (label, run) => el("button", { type: "button", textContent: label, onclick: () => {
-    box.querySelector(":scope > .error")?.remove();
-    run().catch((e) => alertIn(box, e));
-  } });
-  const canOpen = VIEWABLE.includes(extension(s.filename));
-  const box = el("details", {},
-    el("summary", {}, `${s.number}. ${s.location}${cited ? "" : " (not cited)"}`, preview && el("span", { className: "preview", textContent: s.text })),
-    ...passageParts(s, forAnswer),
-    el("div", { className: "row" },
-      canOpen && act(s.page_start != null && extension(s.filename) === "pdf" ? `Open at page ${s.page_start}` : "Open", () => openFile(s.document_id, s.page_start)),
-      act("Download", () => download(s.document_id, s.filename))));
-  box.dataset.source = s.number;
-  return box;
-}
-
-const alertIn = (node, e) => node.append(el("p", { className: "error", textContent: e.message, role: "alert" }));
-
-const TIMINGS = { embed_query: "query embedding", vector_search: "vector search", keyword_search: "keyword search" };
-
-// Shows what the response contains. Search has no answer, and any step can be switched off on the server.
-function steps(r, question) {
-  const t = r.timings_ms || {}, d = r.debug || {}, found = r.sources || r.results || [];
-  const item = (title, ...body) => el("li", {}, el("strong", { textContent: title }), " ", ...body);
-  const more = (title, text) => text && el("details", {}, el("summary", { textContent: title }), el("pre", { textContent: text }));
-  const known = ["rerank", "generation", "total"];
-  const searches = Object.entries(t).filter(([k]) => !known.includes(k)).map(([k, v]) => `${TIMINGS[k] || k.replaceAll("_", " ")} ${v} ms`);
-  const usage = r.usage || {};
-  return el("details", { open: true, className: "how" },
-    el("summary", { textContent: (r.answer == null ? "How this was found" : "How this was answered") + (t.total == null ? "" : `, ${t.total} ms`) }),
-    el("ol", { className: "steps" },
-      item("Question", d.query || question),
-      item("Search", [d.mode, ...searches].filter(Boolean).join(", ") || "no timings given"),
-      d.candidates && item("Passages found", String(d.candidates.length), ...d.candidates.map((c) => el("details", {},
-        el("summary", {}, `${c.number}. ${c.location}`, el("span", { className: "small", textContent: scoreText(c.scores) })), ...passageParts(c)))),
-      item("Reranking", t.rerank == null ? "not used" : `${t.rerank} ms`),
-      r.answer == null ? item("Results", plural(found.length, "passage"))
-        : item("Sent to the model", plural(found.length, "passage"), more("Instructions", d.system_prompt), more("Passages and question", d.prompt)),
-      r.answer != null && item("Answer", [r.model, t.generation != null && `${t.generation} ms`, usage.input_tokens != null && `${usage.input_tokens} tokens in`,
-        usage.output_tokens != null && `${usage.output_tokens} tokens out`].filter(Boolean).join(", "), more("Before checks", d.raw_answer)),
-      r.citations && item("Citations checked", r.citations.length ? `valid: ${r.citations.join(", ")}` : "none valid")));
-}
-
-const mode = () => document.querySelector("[name=mode]:checked").value;
-
-function setMode() {
-  const asking = mode() === "ask";
-  $("send").textContent = asking ? "Ask" : "Search";
-  $("question-label").textContent = asking ? "Question" : "Search for";
-  $("question").placeholder = asking ? "Ask a question about your documents" : "Find passages in your documents";
-}
-
-async function ask(question) {
-  const asking = mode() === "ask", waiting = el("p", { className: "muted", textContent: asking ? "Searching your documents and writing an answer…" : "Searching your documents…" });
-  const article = el("article", {}, el("h2", { textContent: question }), waiting);
-  $("thread").append(article);
-  $("empty").textContent = "";
-  article.scrollIntoView({ block: "start" });
-  announce(waiting.textContent);
-  $("send").ariaDisabled = "true";
-  const wantSteps = $("debug").checked;
-  const body = { question, debug: wantSteps, document_ids: $("scope").value ? [$("scope").value] : [], file_types: $("type").value ? [$("type").value] : [] };
-  try {
-    const r = await (await api(asking ? "/ask" : "/search", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json();
-    waiting.remove();
-    const sources = r.sources || r.results || [], warnings = r.warnings || [];
-    const headline = sources.length ? `${plural(sources.length, "passage")} found, best first` : "No matching passages. Try other words, or widen the file type and document.";
-    article.append(asking ? answerText(article, r.answer) : el("p", { className: "muted", textContent: headline }));
-    article.append(...warnings.map((w) => el("p", { className: "note", textContent: w })));
-    if (asking && sources.length) article.append(el("h3", { textContent: "Sources" }));
-    article.append(...sources.map((s) => sourceBox(s, { cited: !asking || (r.citations || []).includes(s.number), preview: !asking, forAnswer: asking })));
-    if (wantSteps) article.append(steps(r, question));
-    announce([asking ? `Answer: ${r.answer}` : headline, ...warnings].join(". "));
-  } catch (e) {
-    waiting.remove();
-    alertIn(article, e);
-    if (!$("question").value) $("question").value = question;
-  } finally { $("send").ariaDisabled = "false"; }
-}
-
 // ---------- events ----------
 $("tab-ask").onclick = () => show("ask");
 $("tab-docs").onclick = () => show("docs");
+$("tab-saved").onclick = () => show("saved");
+wide.onchange = () => { if ($("login").hidden) show(view); };
+for (const b of document.querySelectorAll(".new")) b.onclick = newConversation;
+$("delete-all").onclick = deleteAll;
 $("files").onchange = (e) => { upload([...e.target.files]); e.target.value = ""; };
 $("replace-file").onchange = async (e) => {
   const file = e.target.files[0];

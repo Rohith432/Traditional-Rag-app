@@ -169,3 +169,18 @@ def test_same_question_is_embedded_once(ready):
     for _ in range(3):
         ready.call("POST", "/search", json={"question": "notice period"})
     assert calls == ["query"]
+
+
+def test_disagreements_say_who_says_what(ready):
+    ready.add("old.md", "# Notice\nThe notice period is 45 days.")
+    ready.llm.reply = "| Policy | Days |\n|---|---|\n| One | 60 [1] |\n| Two | 45 [2] |\n\nCONFLICT: [1] [2]"
+    d = ready.ask("notice period days?", format="human").json()["human"]["disagreements"][0]
+    assert [(s["text"], s["source_numbers"]) for s in d["statements"]] == [("One; 60", [1]), ("Two; 45", [2])]
+
+
+def test_asking_again_replaces_the_saved_answer(ready):
+    ready.ask("What is the notice period?")
+    ready.llm.reply = "Sixty days [1]."
+    assert ready.ask("What is the notice period?", use_cache=False).json()["answer"] == "Sixty days [1]."
+    again = ready.ask("What is the notice period?").json()
+    assert again["cached"] and again["answer"] == "Sixty days [1]."

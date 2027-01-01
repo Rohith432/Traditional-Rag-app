@@ -541,7 +541,7 @@
   "tags": [
    "generation"
   ],
-  "status": "pending"
+  "status": "done"
  },
  {
   "id": "T24",
@@ -616,7 +616,7 @@
    "retrieval",
    "generation"
   ],
-  "status": "pending"
+  "status": "done"
  },
  {
   "id": "T27",
@@ -641,7 +641,7 @@
    "generation",
    "security"
   ],
-  "status": "pending"
+  "status": "done"
  },
  {
   "id": "T28",
@@ -668,7 +668,7 @@
   "tags": [
    "backend"
   ],
-  "status": "pending"
+  "status": "done"
  },
  {
   "id": "T29",
@@ -691,7 +691,7 @@
   "tags": [
    "frontend"
   ],
-  "status": "pending"
+  "status": "done"
  },
  {
   "id": "T30",
