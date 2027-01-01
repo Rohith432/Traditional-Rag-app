@@ -1,0 +1,327 @@
+[
+ {
+  "id": "T01",
+  "objective": "Review papers, libraries and reusable skills",
+  "agent": "research",
+  "kind": "research",
+  "depends_on": [],
+  "inputs": [],
+  "outputs": [
+   "docs/RESEARCH.md"
+  ],
+  "acceptance": [
+   "Every claim has a source URL",
+   "Limits of each study recorded"
+  ],
+  "tags": [
+   "retrieval"
+  ],
+  "status": "done"
+ },
+ {
+  "id": "T02",
+  "objective": "Compare RAG configurations A to H and record decisions",
+  "agent": "architecture",
+  "kind": "architecture",
+  "depends_on": [
+   "T01"
+  ],
+  "inputs": [
+   "docs/RESEARCH.md"
+  ],
+  "outputs": [
+   "docs/ARCHITECTURE.md"
+  ],
+  "acceptance": [
+   "Each decision names its evidence and what would reverse it"
+  ],
+  "tags": [
+   "architecture"
+  ],
+  "status": "done"
+ },
+ {
+  "id": "T03",
+  "objective": "Define typed interfaces and configuration",
+  "agent": "architecture",
+  "kind": "code",
+  "depends_on": [
+   "T02"
+  ],
+  "inputs": [],
+  "outputs": [
+   "app/interfaces.py",
+   "app/config.py"
+  ],
+  "acceptance": [
+   "Parser, Chunker, Embedder, Store, Reranker, LLM can each be replaced alone"
+  ],
+  "tags": [
+   "architecture"
+  ],
+  "status": "pending"
+ },
+ {
+  "id": "T04",
+  "objective": "Build the evaluation corpus and labelled questions in all 14 categories",
+  "agent": "evaluation",
+  "kind": "evaluation",
+  "depends_on": [
+   "T02"
+  ],
+  "inputs": [],
+  "outputs": [
+   "eval/corpus.json",
+   "eval/questions.json"
+  ],
+  "acceptance": [
+   "Each question has expected answer and source passages",
+   "Dev and held-out split"
+  ],
+  "tags": [
+   "evaluation"
+  ],
+  "status": "pending"
+ },
+ {
+  "id": "T05",
+  "objective": "Run chunking, embedding, retrieval and reranking experiments with ablations",
+  "agent": "evaluation",
+  "kind": "evaluation",
+  "depends_on": [
+   "T04",
+   "T07",
+   "T08",
+   "T09"
+  ],
+  "inputs": [],
+  "outputs": [
+   "experiments/registry.jsonl",
+   "docs/EXPERIMENTS.md"
+  ],
+  "acceptance": [
+   "Configurations A to H measured",
+   "Confidence intervals reported"
+  ],
+  "tags": [
+   "evaluation",
+   "retrieval"
+  ],
+  "status": "pending"
+ },
+ {
+  "id": "T06",
+  "objective": "Parse PDF, DOCX, DOC, TXT, MD, HTML, CSV, XLSX, PPTX, JSON, XML, code and images with provenance",
+  "agent": "ingestion",
+  "kind": "code",
+  "depends_on": [
+   "T03"
+  ],
+  "inputs": [],
+  "outputs": [
+   "app/ingestion/parsers.py",
+   "app/ingestion/pipeline.py"
+  ],
+  "acceptance": [
+   "Failures recorded, never silent",
+   "Duplicate, update and delete work"
+  ],
+  "tags": [
+   "ingestion"
+  ],
+  "status": "pending"
+ },
+ {
+  "id": "T07",
+  "objective": "Implement chunking strategies with exact source offsets",
+  "agent": "embedding",
+  "kind": "code",
+  "depends_on": [
+   "T03"
+  ],
+  "inputs": [],
+  "outputs": [
+   "app/chunking/chunkers.py"
+  ],
+  "acceptance": [
+   "Offsets reproduce the chunk text exactly"
+  ],
+  "tags": [
+   "chunking"
+  ],
+  "status": "pending"
+ },
+ {
+  "id": "T08",
+  "objective": "Integrate local embedding models with caching",
+  "agent": "embedding",
+  "kind": "code",
+  "depends_on": [
+   "T03"
+  ],
+  "inputs": [],
+  "outputs": [
+   "app/embedding/fastembed.py"
+  ],
+  "acceptance": [
+   "Model version stored with each vector"
+  ],
+  "tags": [
+   "embedding"
+  ],
+  "status": "blocked",
+  "blocker": "huggingface.co is not reachable from the workspace"
+ },
+ {
+  "id": "T09",
+  "objective": "Implement SQLite store, BM25, vector search, rank fusion and reranking with owner filters",
+  "agent": "retrieval",
+  "kind": "code",
+  "depends_on": [
+   "T03"
+  ],
+  "inputs": [],
+  "outputs": [
+   "app/storage/sqlite.py",
+   "app/retrieval/pipeline.py"
+  ],
+  "acceptance": [
+   "Owner filter applied inside the query",
+   "Delete removes text, keyword and vector rows together"
+  ],
+  "tags": [
+   "retrieval",
+   "storage",
+   "reranking"
+  ],
+  "status": "pending"
+ },
+ {
+  "id": "T10",
+  "objective": "Implement grounded prompt, provider adapters, citation checks and abstention",
+  "agent": "generation",
+  "kind": "code",
+  "depends_on": [
+   "T03"
+  ],
+  "inputs": [],
+  "outputs": [
+   "app/generation/generator.py"
+  ],
+  "acceptance": [
+   "Citations to chunks not in context are rejected"
+  ],
+  "tags": [
+   "generation",
+   "security"
+  ],
+  "status": "pending"
+ },
+ {
+  "id": "T11",
+  "objective": "Build API with auth, limits, audit log and rate limiting",
+  "agent": "backend",
+  "kind": "code",
+  "depends_on": [
+   "T06",
+   "T09",
+   "T10"
+  ],
+  "inputs": [],
+  "outputs": [
+   "app/api/main.py"
+  ],
+  "acceptance": [
+   "OpenAPI docs served",
+   "Unauthorized access tested"
+  ],
+  "tags": [
+   "backend"
+  ],
+  "status": "pending"
+ },
+ {
+  "id": "T12",
+  "objective": "Build upload, chat, citations and retrieval debug views",
+  "agent": "frontend",
+  "kind": "code",
+  "depends_on": [
+   "T11"
+  ],
+  "inputs": [],
+  "outputs": [
+   "web/index.html"
+  ],
+  "acceptance": [
+   "Works at 375 px wide"
+  ],
+  "tags": [
+   "frontend"
+  ],
+  "status": "pending"
+ },
+ {
+  "id": "T13",
+  "objective": "Threat model and adversarial tests for injection, isolation and malicious files",
+  "agent": "security",
+  "kind": "security",
+  "depends_on": [
+   "T11"
+  ],
+  "inputs": [],
+  "outputs": [
+   "docs/SECURITY.md",
+   "tests/security/test_attacks.py"
+  ],
+  "acceptance": [
+   "Each threat has a test or a stated limit"
+  ],
+  "tags": [
+   "security"
+  ],
+  "status": "pending"
+ },
+ {
+  "id": "T14",
+  "objective": "Integration, failure and end-to-end tests",
+  "agent": "qa",
+  "kind": "code",
+  "depends_on": [
+   "T11",
+   "T12"
+  ],
+  "inputs": [],
+  "outputs": [
+   "tests/integration/test_api.py",
+   "tests/e2e/test_ui.py"
+  ],
+  "acceptance": [
+   "All failure cases in the brief covered"
+  ],
+  "tags": [
+   "backend"
+  ],
+  "status": "pending"
+ },
+ {
+  "id": "T15",
+  "objective": "Measure indexing, latency, memory and concurrency",
+  "agent": "performance",
+  "kind": "evaluation",
+  "depends_on": [
+   "T11"
+  ],
+  "inputs": [],
+  "outputs": [
+   "bench/run.py",
+   "docs/PERFORMANCE.md"
+  ],
+  "acceptance": [
+   "Hardware and load stated with every number"
+  ],
+  "tags": [
+   "evaluation"
+  ],
+  "status": "pending"
+ }
+]

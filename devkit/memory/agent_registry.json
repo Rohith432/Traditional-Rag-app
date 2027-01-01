@@ -1,0 +1,101 @@
+[
+ {
+  "id": "research",
+  "role": "Papers, docs, existing implementations",
+  "owns": [
+   "docs/RESEARCH.md",
+   "devkit/memory/research_index.json"
+  ]
+ },
+ {
+  "id": "architecture",
+  "role": "System design, contracts, decisions",
+  "owns": [
+   "docs/ARCHITECTURE.md",
+   "devkit/memory/project.json",
+   "app/interfaces.py",
+   "app/config.py"
+  ]
+ },
+ {
+  "id": "ingestion",
+  "role": "Loaders, parsers, preprocessing, metadata, dedupe",
+  "owns": [
+   "app/ingestion/*"
+  ]
+ },
+ {
+  "id": "embedding",
+  "role": "Chunking and embeddings",
+  "owns": [
+   "app/chunking/*",
+   "app/embedding/*"
+  ]
+ },
+ {
+  "id": "retrieval",
+  "role": "Stores, BM25, fusion, reranking",
+  "owns": [
+   "app/retrieval/*",
+   "app/storage/*"
+  ]
+ },
+ {
+  "id": "generation",
+  "role": "Context, prompts, LLM providers, citations",
+  "owns": [
+   "app/generation/*"
+  ]
+ },
+ {
+  "id": "backend",
+  "role": "API, auth, logging, integration",
+  "owns": [
+   "app/api/*",
+   "Dockerfile",
+   "compose.yaml"
+  ]
+ },
+ {
+  "id": "frontend",
+  "role": "Web interface",
+  "owns": [
+   "web/*"
+  ]
+ },
+ {
+  "id": "evaluation",
+  "role": "Datasets, metrics, experiments",
+  "owns": [
+   "eval/*",
+   "experiments/*",
+   "docs/EXPERIMENTS.md",
+   "docs/EVALUATION.md"
+  ]
+ },
+ {
+  "id": "security",
+  "role": "Threat model and adversarial tests",
+  "owns": [
+   "docs/SECURITY.md",
+   "tests/security/*"
+  ]
+ },
+ {
+  "id": "qa",
+  "role": "Unit, integration, end-to-end, regression tests",
+  "owns": [
+   "tests/unit/*",
+   "tests/integration/*",
+   "tests/e2e/*"
+  ]
+ },
+ {
+  "id": "performance",
+  "role": "Throughput, latency, memory, concurrency",
+  "owns": [
+   "bench/*",
+   "docs/PERFORMANCE.md"
+  ]
+ }
+]

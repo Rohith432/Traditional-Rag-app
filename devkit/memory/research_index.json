@@ -1,0 +1,155 @@
+[
+ {
+  "id": "R01",
+  "title": "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks (Lewis et al.)",
+  "published": "2020-05",
+  "url": "https://arxiv.org/abs/2005.11401",
+  "read": "methods and results",
+  "tags": [
+   "architecture",
+   "generation",
+   "retrieval"
+  ],
+  "finding": "Defines retrieve-then-generate over 100-word Wikipedia chunks. Swapping the index updates answers without retraining. On Natural Questions, replacing DPR with BM25 cut exact match from 44.0 to 31.8 (RAG-Sequence, dev).",
+  "limits": "Wikipedia QA; retriever trained jointly with the generator, unlike off-the-shelf pipelines."
+ },
+ {
+  "id": "R02",
+  "title": "Dense Passage Retrieval for Open-Domain Question Answering (Karpukhin et al.)",
+  "published": "2020-04",
+  "url": "https://arxiv.org/abs/2004.04906",
+  "read": "methods and results",
+  "tags": [
+   "retrieval",
+   "dense",
+   "bm25"
+  ],
+  "finding": "Top-20 accuracy on Natural Questions: DPR 78.4, BM25 59.1. BM25 won on SQuAD (68.8 vs 63.2), where questions share words with the passage. Dense can miss rare names.",
+  "limits": "Extractive QA over Wikipedia; hybrid did not always beat dense alone."
+ },
+ {
+  "id": "R03",
+  "title": "From BM25 to Corrective RAG: Benchmarking Retrieval Strategies for Text-and-Table Documents",
+  "published": "2026-04",
+  "url": "https://arxiv.org/abs/2604.01733",
+  "read": "methods and results",
+  "tags": [
+   "retrieval",
+   "hybrid",
+   "reranking",
+   "bm25",
+   "tables"
+  ],
+  "finding": "23,088 queries. Recall@5: dense 0.587, BM25 0.644, hybrid RRF 0.695, hybrid + rerank 0.816. HyDE (0.544) and corrective RAG (0.658) both trailed hybrid. Weighted fusion (0.726) beat RRF k=60.",
+  "limits": "Finance only, whole documents rather than chunks, commercial embedder and reranker. Reranked figure appears as both 0.816 and 0.826."
+ },
+ {
+  "id": "R04",
+  "title": "Beyond Chunk-Then-Embed: taxonomy and evaluation of chunking strategies",
+  "published": "2026-02",
+  "url": "https://arxiv.org/abs/2602.16974",
+  "read": "methods and results",
+  "tags": [
+   "chunking",
+   "semantic"
+  ],
+  "finding": "Across six BEIR sets with E5-large, nDCG@10: paragraph 0.500, fixed 256-token 0.486, sentence 0.483, semantic 0.481. LLM-guided chunking won only when searching inside a single book.",
+  "limits": "Chunk-size analysis reported in detail for one model."
+ },
+ {
+  "id": "R05",
+  "title": "Is Semantic Chunking Worth the Computational Cost?",
+  "published": "2024-10",
+  "url": "https://arxiv.org/abs/2410.13070",
+  "read": "methods and results",
+  "tags": [
+   "chunking",
+   "semantic",
+   "overlap"
+  ],
+  "finding": "Semantic chunking gained mainly on artificially stitched documents; fixed-size often won on natural ones. Answer quality differed by about 0.01 BERTScore. One sentence of overlap did not notably help.",
+  "limits": "Few suitable datasets; no direct chunk-quality measure."
+ },
+ {
+  "id": "R06",
+  "title": "Rethinking Chunk Size for Long-Document Retrieval",
+  "published": "2025-05",
+  "url": "https://arxiv.org/abs/2505.21700",
+  "read": "methods and results",
+  "tags": [
+   "chunking",
+   "embedding"
+  ],
+  "finding": "64 to 128 tokens suited short factual answers; 512 to 1024 suited long or technical ones. The best size also depended on the embedding model.",
+  "limits": "Recall@1 by string match; several datasets stitched; no overlap tested."
+ },
+ {
+  "id": "R07",
+  "title": "Empirical Evaluation of PDF Parsing and Chunking for Financial QA with RAG",
+  "published": "2026-04",
+  "url": "https://arxiv.org/abs/2604.12047",
+  "read": "methods and results",
+  "tags": [
+   "ingestion",
+   "pdf",
+   "tables",
+   "chunking",
+   "overlap"
+  ],
+  "finding": "pdfplumber ranked first overall and on tables (MRR 0.807). pypdfium2 and PyMuPDF took 0.003 to 0.004 s/page, Unstructured about 1.9 s. Overlap of 25% beat 0% (MRR 0.658 vs 0.529); 50% added nothing. BM25 was the weakest retriever.",
+  "limits": "Two small finance sets, one seed, LLM judge; question count inconsistent."
+ },
+ {
+  "id": "R08",
+  "title": "Sufficient Context: A New Lens on RAG Systems (ICLR 2025)",
+  "published": "2024-11",
+  "url": "https://arxiv.org/abs/2411.06037",
+  "read": "abstract and excerpts",
+  "tags": [
+   "generation",
+   "abstention",
+   "hallucination"
+  ],
+  "finding": "Large models answer well with sufficient context but often answer wrongly instead of declining when it is insufficient. Using a sufficiency signal to guide abstention raised the share of correct answers among those given by 2 to 10%.",
+  "limits": "Full results not read yet."
+ },
+ {
+  "id": "R09",
+  "title": "DeclineCraft: A RAG Abstention Benchmark",
+  "published": "2026-10",
+  "url": "https://arxiv.org/abs/2610.28340",
+  "read": "first two thirds of paper",
+  "tags": [
+   "generation",
+   "abstention",
+   "retrieval",
+   "reranking"
+  ],
+  "finding": "Single-shot RAG declined correctly 56.4% of the time; iterative RAG fell to 46.4% with similar accuracy (69.3% vs 68.5%). Raising k from 5 to 10 lowered correct abstention from 56.8% to 51.7%. Context-only prompts also caused wrong refusals.",
+  "limits": "One domain (Minecraft Wiki); LLM judges."
+ },
+ {
+  "id": "R10",
+  "title": "Granite Embedding R2 Models",
+  "published": "2025-08",
+  "url": "https://arxiv.org/abs/2508.21085",
+  "read": "results excerpt",
+  "tags": [
+   "embedding"
+  ],
+  "finding": "BEIR average nDCG@10: bge-small-en-v1.5 53.9, e5-small-v2 48.5, granite-embedding-125m-english 55.7.",
+  "limits": "Vendor paper comparing its own models."
+ },
+ {
+  "id": "R11",
+  "title": "A Systematic Investigation of Document Chunking Strategies and Embedding Sensitivity",
+  "published": "2026-03",
+  "url": "https://arxiv.org/abs/2603.06976",
+  "read": "abstract and excerpts",
+  "tags": [
+   "chunking"
+  ],
+  "finding": "36 methods, six domains. Content-aware chunking beat naive fixed-size character splitting (baseline nDCG@5 below 0.244).",
+  "limits": "Full results not read yet. Baseline cuts by character, unlike token-based fixed chunks in R04 and R05."
+ }
+]
