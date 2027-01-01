@@ -44,6 +44,7 @@ from eval.stats import interval, percentile
 
 HERE = Path(__file__).parent
 REGISTRY = HERE.parent / "experiments" / "registry.jsonl"
+BUDGETS = (1000, 2000, 4000)  # estimated tokens of context
 ABLATIONS = ("context", "overlap", "dedupe", "vector", "keyword", "rerank")
 
 
@@ -182,6 +183,7 @@ def measure(c: Config, retriever, questions: list[dict], texts: dict[str, str], 
     """Scores per question for each metric, and the time of each search in ms."""
     options = {"dedupe": False} if c.without == "dedupe" else {}
     rows, times = [], []
+    found = {q["id"]: retriever.retrieve("eval", q["question"], 30, mode=c.mode, rerank=c.rerank, **options).hits for q in questions}
     for q in questions:
         t = time.perf_counter()
         r = retriever.retrieve("eval", q["question"], k, mode=c.mode, rerank=c.rerank, **options)
@@ -191,6 +193,10 @@ def measure(c: Config, retriever, questions: list[dict], texts: dict[str, str], 
         row = score(found_at(q["relevant"], texts, spans(r.hits)), k)
         if c.strategy == "parent_child":
             row["parent_recall"] = score(found_at(q["relevant"], texts, spans(r.hits, parents=True)), k)["recall"]
+        # Chunk counts flatter big chunks. This asks what fits in the same amount of text sent to the model.
+        for budget in BUDGETS:
+            row[f"recall_{budget}_tokens"] = score(found_at(q["relevant"], texts, spans(select(found[q["id"]], budget), parents=True)),
+                                                   30)["recall"]
         if misses and row["recall"] < 1:
             print(f"  missed [{c.name} k={k}] {q['id']} {q['question']}")
         rows.append(row)
@@ -224,7 +230,7 @@ def report(rows: list[dict], baseline: str):
         for m, v in r["scores"].items():
             d = (r["difference"] or {}).get(m)
             change = f"   vs baseline {d['mean']:+.3f} [{d['low']:+.3f}, {d['high']:+.3f}]" if d else ""
-            print(f"  {m:<13} {v['mean']:.3f} [{v['low']:.3f}, {v['high']:.3f}]{change}")
+            print(f"  {m:<18} {v['mean']:.3f} [{v['low']:.3f}, {v['high']:.3f}]{change}")
     print(f"\nBaseline: {baseline}. Differences are paired by question at the same k; one whose interval includes 0 is not clear.")
     if len(rows) > 10:
         print("With this many comparisons, some intervals exclude 0 by chance; confirm a winner once on the test split.")
