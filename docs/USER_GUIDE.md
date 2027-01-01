@@ -19,6 +19,9 @@ You can add PDF, Word, Excel, PowerPoint, text, Markdown, web page, CSV, JSON, X
 Scanned pages and images are read with text recognition, which can misread numbers. The document then shows a note asking you to check
 them. Scans are read as English unless the person running the app has set other languages.
 
+Text in pictures inside Word, Excel, PowerPoint and PDF files is read the same way. Small icons are skipped, and the document names any
+picture that could not be read. Word's automatic clause numbers are included, so you can ask about "clause 4.2".
+
 If a file shows **Failed**, the reason is below its name. Common ones are a password, a damaged file, or no text to read.
 
 **Details** shows the type, size, date added, version and embedding model. The embedding model is what lets search match meaning as

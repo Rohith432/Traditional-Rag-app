@@ -16,6 +16,7 @@ from pathlib import Path
 import sqlite_vec
 
 from app.interfaces import Chunk, Hit
+from app.scripts import WIDE, query_terms, split_unspaced
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS documents(
@@ -37,7 +38,7 @@ CREATE TABLE IF NOT EXISTS audit(at REAL NOT NULL, owner TEXT NOT NULL, action T
 """
 # One table per owner: word rarity counted over everyone's text would reveal other users' words through the scores.
 # M* keeps vowel signs inside words; without it Hindi and similar scripts break into fragments.
-KEYWORDS = """CREATE VIRTUAL TABLE {} USING fts5(search_text, tokenize="porter unicode61 categories 'L* N* Co M*'")"""
+KEYWORDS = """CREATE VIRTUAL TABLE {} USING fts5(words, tokenize="porter unicode61 categories 'L* N* Co M*'")"""
 ADDED = {"chunks": {"parent_start": "INTEGER", "parent_end": "INTEGER", "parent_page_start": "INTEGER",
                     "parent_page_end": "INTEGER", "parent_hash": "TEXT"}}  # columns newer than the first release
 PUBLIC = ("id", "filename", "file_type", "size", "status", "error", "warnings", "version", "embedding",
@@ -61,7 +62,7 @@ def sha(data: str | bytes) -> str:
 
 
 def _words(text: str) -> list[str]:
-    return "".join(c if c.isalnum() or unicodedata.category(c)[0] == "M" else " " for c in text.lower()).split()
+    return "".join(c if c.isalnum() or unicodedata.category(c)[0] == "M" else " " for c in text.translate(WIDE).lower()).split()
 
 
 class Store:
@@ -103,6 +104,7 @@ class Store:
             db.enable_load_extension(True)
             sqlite_vec.load(db)
             db.enable_load_extension(False)
+            db.create_function("split_unspaced", 1, split_unspaced, deterministic=True)
             db.execute("PRAGMA foreign_keys=ON")
             with db:  # commit, or roll back on error
                 yield db
@@ -188,7 +190,7 @@ class Store:
                     (document_id, doc["owner"], c.index, c.text, c.context, c.section, c.page_start, c.page_end,
                      c.start, c.end, c.kind, sha(c.search_text), c.parent_start, c.parent_end, c.parent_page_start,
                      c.parent_page_end, None if c.parent_start is None else sha(text[c.parent_start:c.parent_end]))).lastrowid
-                db.execute(f"INSERT INTO {keywords}(rowid,search_text) VALUES(?,?)", (chunk_id, c.search_text))
+                db.execute(f"INSERT INTO {keywords}(rowid,words) VALUES(?,?)", (chunk_id, split_unspaced(c.search_text)))
                 if table:
                     db.execute(f"INSERT INTO {table}(rowid,owner,embedding) VALUES(?,?,?)",
                                (chunk_id, doc["owner"], sqlite_vec.serialize_float32(vectors[n])))
@@ -280,8 +282,8 @@ class Store:
             db.execute(f"DROP TABLE IF EXISTS {name}")
             db.execute(KEYWORDS.format(name))
             db.execute("INSERT OR IGNORE INTO keyword_tables VALUES(?,?)", (owner, name))
-            db.execute(f"INSERT INTO {name}(rowid,search_text) SELECT id, CASE context WHEN '' THEN text"
-                       " ELSE context||char(10)||text END FROM chunks WHERE owner=?", (owner,))
+            db.execute(f"INSERT INTO {name}(rowid,words) SELECT id, split_unspaced(CASE context WHEN '' THEN"
+                       " text ELSE context||char(10)||text END) FROM chunks WHERE owner=?", (owner,))
         return name
 
     @staticmethod
@@ -322,7 +324,7 @@ class Store:
             rows = db.execute(f"SELECT c.id, bm25({fts}) s FROM {fts} JOIN chunks c ON c.id={fts}.rowid"
                               " JOIN documents d ON d.id=c.document_id"
                               f" WHERE {fts} MATCH ? AND {where} ORDER BY s, c.id LIMIT ?",
-                              (" OR ".join(f'"{w}"' for w in words[:64]), *args, k))
+                              (" OR ".join(query_terms(words)[:64]), *args, k))
             return [(r["id"], -r["s"]) for r in rows]
 
     def passage_keys(self, owner: str, chunk_ids: list[int]) -> dict[int, str]:

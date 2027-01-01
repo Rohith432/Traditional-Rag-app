@@ -496,5 +496,30 @@
   ],
   "status": "blocked",
   "blocker": "waiting for the owner; real model tests are on hold"
+ },
+ {
+  "id": "T22",
+  "objective": "Close the reading gaps: clause numbers, pictures, number formats, languages without spaces",
+  "agent": "ingestion",
+  "kind": "code",
+  "depends_on": [
+   "T19"
+  ],
+  "inputs": [
+   "app/ingestion/parsers.py"
+  ],
+  "outputs": [
+   "app/ingestion/numbering.py",
+   "app/ingestion/pictures.py",
+   "app/ingestion/parsers.py"
+  ],
+  "acceptance": [
+   "Clause numbers match LibreOffice on common lists",
+   "Evaluation files read the same as before"
+  ],
+  "tags": [
+   "ingestion"
+  ],
+  "status": "done"
  }
 ]

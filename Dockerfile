@@ -1,5 +1,6 @@
 FROM python:3.13-slim
-# Old .doc files need LibreOffice (large): docker build --build-arg EXTRA="libreoffice-writer-nogui"
+# Optional packages: LibreOffice for old .doc files (large), and languages for OCR_LANGUAGES. For example:
+# docker build --build-arg EXTRA="libreoffice-writer-nogui tesseract-ocr-hin tesseract-ocr-chi-sim"
 ARG EXTRA=""
 RUN apt-get update && apt-get install -y --no-install-recommends tesseract-ocr $EXTRA && rm -rf /var/lib/apt/lists/*
 WORKDIR /srv

@@ -1,12 +1,10 @@
 # Review
 
 **Status after fixes, 1 January 2027.** Each fixed item has a test. Everything below is fixed except:
-- **H5, partly:** if text recognition finds nothing in a large picture, there is no warning.
 - **M1, partly:** the figure check catches many mistakes, not all. Calculated or rounded figures are flagged; a figure taken from the question is not.
-- **L7, partly:** Excel fractions, phone formats and scaled numbers keep the raw value.
 
-Found while fixing, still open: automatic clause numbers in Word, pictures inside Office files, Excel text boxes and small PDF pictures are
-not read and give no warning.
+Found while fixing, and closed later the same day: automatic clause numbers in Word, pictures inside Office files, Excel text boxes, small PDF
+pictures, sideways scans and the displayed format of Excel fractions, phone numbers and scaled numbers.
 
 The rest of this page is the review as written, before the fixes.
 

@@ -121,14 +121,14 @@ def test_h5_scanned_page_with_a_typed_footer_is_read():
 
 def test_h5_searchable_scans_are_not_read_twice(monkeypatch):
     from app.ingestion import parsers
-    monkeypatch.setattr(parsers, "_ocr", lambda *a: pytest.fail("this page already has its text"))
+    monkeypatch.setattr(parsers, "recognise", lambda *a: pytest.fail("this page already has its text"))
     p = parse("a.pdf", scan("Invoice", also="\n".join(f"Line {n} of the recognised text" for n in range(38))))
     assert "Line 37" in texts(p) and not p.warnings
 
 
 def test_h5_pictures_left_unread_are_named(monkeypatch):
     from app.ingestion import parsers
-    monkeypatch.setattr(parsers, "PICTURE_SECONDS", -1)
+    monkeypatch.setattr(parsers, "SECONDS", -1)
     p = parse("a.pdf", scan("Invoice total 4827 dollars", "Scanned with ScanApp on 2026-01-02"))
     assert any("not read on page(s) 1" in w for w in p.warnings)
 
@@ -260,8 +260,8 @@ def test_l7_number_formats_are_shown():
             (-3, '"$"#,##0'), (42, "00000"), (1500000, '0.0,,"M"'), (1250, "#,##0"), (0.5, "# ?/?"), (7, "General")], 1):
         w.active.cell(n, 1, value).number_format = code
     p = parse("a.xlsx", saved(w))
-    assert p.blocks[0].text.splitlines() == ["5%", "7.25%", "-50%", "12.5 bar", "€1250", "-$3", "00042", "1500000", "1250",
-                                             "0.5", "7"]
+    assert p.blocks[0].text.splitlines() == ["5%", "7.25%", "-50%", "12.5 bar", "€1250", "-$3", "00042", "1500000 (shown as 1.5M)", "1250",
+                                             "0.5 (shown as 1/2)", "7"]
 
 
 def test_ordinary_files_have_no_warnings():

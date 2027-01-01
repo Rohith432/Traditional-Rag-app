@@ -23,6 +23,9 @@ With no models set, search works by keyword and asking is off. The interactive A
 | `app/config.py` | Every setting, read from the environment and checked at start |
 | `app/providers.py` | Model providers over HTTPS |
 | `app/ingestion/parsers.py` | File to text blocks, with page and section |
+| `app/ingestion/numbering.py` | Works out Word's automatic clause numbers |
+| `app/ingestion/pictures.py` | Text recognition, its time limit and its warnings |
+| `app/scripts.py` | Keyword search for languages written without spaces |
 | `app/ingestion/sandbox.py` | Runs the parser in a separate, limited process; optional malware scan |
 | `app/ingestion/pipeline.py` | Background work: parse, chunk, embed, store |
 | `app/chunking/chunkers.py` | Blocks to chunks |
