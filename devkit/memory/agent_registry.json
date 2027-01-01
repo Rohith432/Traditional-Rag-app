@@ -49,7 +49,8 @@
   "id": "generation",
   "role": "Context, prompts, LLM providers, citations",
   "owns": [
-   "app/generation/*"
+   "app/generation/*",
+   "app/ingestion/dates.py"
   ]
  },
  {
@@ -119,7 +120,8 @@
    "app/storage/conversations.py",
    "app/query/*",
    "tests/unit/test_query.py",
-   "tests/unit/test_conversations.py"
+   "tests/unit/test_conversations.py",
+   "app/retrieval/pipeline.py"
   ]
  },
  {

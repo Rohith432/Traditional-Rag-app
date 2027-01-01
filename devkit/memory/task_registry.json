@@ -565,7 +565,7 @@
   "tags": [
    "storage"
   ],
-  "status": "pending"
+  "status": "done"
  },
  {
   "id": "T25",
@@ -589,11 +589,11 @@
   "tags": [
    "storage"
   ],
-  "status": "pending"
+  "status": "done"
  },
  {
   "id": "T26",
-  "objective": "Turn follow-ups into complete questions and recognise intent, with rules first and at most one small model call",
+  "objective": "Turn follow-ups into complete questions and recognise intent, with rules first and at most one small model call; let intent change retrieval settings",
   "agent": "conversation",
   "kind": "code",
   "depends_on": [
@@ -608,7 +608,9 @@
   "acceptance": [
    "A complete question is never changed",
    "A failed rewrite falls back to the typed question",
-   "Intent changes settings only"
+   "Intent changes settings only",
+   "Comparisons reserve places for each document",
+   "A summary reads the whole document when it fits"
   ],
   "tags": [
    "retrieval",
@@ -625,8 +627,7 @@
    "T23"
   ],
   "inputs": [
-   "app/interfaces.py",
-   "app/generation/generator.py"
+   "app/interfaces.py"
   ],
   "outputs": [
    "app/generation/prompts.py",
@@ -653,7 +654,6 @@
    "T25"
   ],
   "inputs": [
-   "app/api/main.py",
    "app/interfaces.py"
   ],
   "outputs": [

@@ -98,6 +98,22 @@
     "backend"
    ],
    "decision": "Only exact repeats are cached, per user. Semantic answer caching is not used: a near match can return a wrong answer."
+  },
+  {
+   "id": "ADR-12",
+   "tags": [
+    "generation",
+    "backend"
+   ],
+   "decision": "The model writes cited text. Code builds both outputs from it: JSON for programs, and ordered blocks for people. Optional last lines MISSING: and CONFLICT: carry what code cannot work out."
+  },
+  {
+   "id": "ADR-13",
+   "tags": [
+    "retrieval",
+    "generation"
+   ],
+   "decision": "Intent is found by rules and only raises or directs retrieval or changes the format. When unsure, search with the defaults. Unclear questions get an answer with a stated assumption; the app asks back only when there is nothing to search for."
   }
  ],
  "next": "Finish T23 to T30, then update pull request 5."
