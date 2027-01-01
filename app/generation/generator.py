@@ -3,10 +3,12 @@ from __future__ import annotations
 
 import re
 import secrets
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 
 from app.chunking.chunkers import count_tokens
 from app.generation.checks import CITATION, Evidence, Sentence, figures, sentences
+from app.generation.draft import Draft
 from app.generation.notes import split_notes
 from app.generation.prompts import ABSTAIN, ask, system
 from app.interfaces import LLM, Claim, Completion, Hit, Issue
@@ -185,11 +187,13 @@ def _without_references(text: str, sources: list[Hit]) -> str:
 
 
 def generate(llm: LLM, question: str, sources: list[Hit], *, intent: str = "fact", standalone: str = "",
-             assumption: str = "") -> Answer:
+             assumption: str = "", on_text: Callable[[str], None] | None = None) -> Answer:
+    """on_text gets the draft as the model writes it. The answer returned is the checked one."""
     if not sources:
         return Answer("not_found", NO_ANSWER)
     prompt = build_prompt(question, sources, standalone, assumption)
-    done = llm.complete(system(intent), prompt)
+    write = on_text and getattr(llm, "stream", None)  # a model without streaming still answers, all at once
+    done = write(system(intent), prompt, Draft(on_text).add) if write else llm.complete(system(intent), prompt)
     finish = "length" if done.truncated else done.finish
     abstained = ABSTAIN in done.text
     text, missing, disputes = split_notes(TOKEN.sub("", done.text), sources)

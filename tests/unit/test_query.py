@@ -4,6 +4,7 @@ import time
 import pytest
 
 from app.interfaces import Completion, ProviderError, Turn
+from app.query.intent import intent_of
 from app.query.names import find_names
 from app.query.understand import understand
 
@@ -54,7 +55,7 @@ INTENTS = [
     ("IT?", "fact"), ("Does IT support laptops?", "fact"), ("refund", "fact"), ("क्या छुट्टी मिलेगी?", "fact"),
     # written after the rules, to measure them
     ("can you give me an overview of the employee handbook", "summary"), ("sum up this file for me", "summary"),
-    ("Are contractors treated differently from employees?", "comparison"), ("Who are the board members?", "fact"),
+    ("Are contractors treated differently from employees?", "comparison"), ("Who are the board members?", "list"),
     ("what changed between version 1 and version 2?", "comparison"), ("what is a list comprehension?", "fact"),
     ("Show me all invoices over 500", "list"), ("Hey! When is payday?", "fact"), ("cheers mate", "small_talk"),
     ("What should I do if I lose my badge?", "how_to"), ("How to summarise a report?", "how_to"),
@@ -63,9 +64,9 @@ INTENTS = [
     ("Which vendors are approved?", "list"), ("Which countries need a visa?", "list"),
     ("What's the best way to renew my passport?", "how_to"), ("Is renting cheaper than buying?", "comparison"),
     ("Who do I call about a broken heater?", "fact"), ("Good afternoon, and thank you!", "small_talk"), ("Could you elaborate?", "unclear"),
-    # known to be read wrongly: four that get the defaults, and two that only get more passages only raise the number of passages
-    ("Could you boil this document down to a few sentences?", "fact"), ("What documents do I need for a loan?", "fact"),
-    ("What sets the silver card apart from the gold card?", "fact"), ("Brief me on employee-handbook.docx", "fact"),
+    # the last two are read wrongly, which only raises the number of passages
+    ("Could you boil this document down to a few sentences?", "summary"), ("What documents do I need for a loan?", "list"),
+    ("What sets the silver card apart from the gold card?", "comparison"), ("Brief me on employee-handbook.docx", "summary"),
     ("What was decided in Smith vs Jones?", "comparison"), ("How many directors does Acme have?", "list"),
 ]
 
@@ -298,3 +299,10 @@ def test_long_questions_and_big_libraries_are_quick():
         ask(text, NOTICE)
     find_names("What does report 7 say?", [{"id": str(i), "filename": f"Report {i} final.pdf"} for i in range(5000)])
     assert time.perf_counter() - start < 3
+
+
+@pytest.mark.parametrize("text", ["which or ", "between and ", "list of ", "more than ", "what are the x ", "a"])
+def test_long_questions_are_understood_quickly(text):
+    start = time.perf_counter()
+    intent_of((text * 2000)[:2000])
+    assert time.perf_counter() - start < 0.5

@@ -1,0 +1,752 @@
+[
+ {
+  "question": "How is overtime worked out for weekend shifts?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "Is there an upper limit on all claims put together?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "Did turnover climb by more than 5% last quarter?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "Does every tenant have to pay the service charge?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "List price of the 2 tonne split AC?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "Who is in charge of the admissions process?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "How many steps are there between the lobby and the fire exit?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "Is the executive summary dated?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "Has anyone at the lab signed the comparison chart?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "Better late than never I suppose, but when was the refund finally credited?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "Would all my luggage be covered if the airline goes bust?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "Can I pay by cheque or is it card only?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "is 7.5 hrs or 8 hrs the standard working day here",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "How come the merger was called off?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "how big is the plot in sq yards",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "The process fee for the loan, is it refundable?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "What percentage did the better performing fund return in 2023?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "Do all staff get the Diwali bonus?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "How soon after surgery can she drive?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "Was the turnout higher than expected according to the returning officer?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "Every how many kilometres is an oil change due?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "At which step of the recipe does the butter go in?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "My daughter is on the waiting list, what number is she?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "Could the shop refuse a return if it's been more than 30 days?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "How is \"dependant\" defined in the scheme rules?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "Fewer than 10 people turned up to the AGM, so was it still quorate?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "Summary dismissal, does it come with any notice pay?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "how long is the visa process expected to take",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "Any chance the overview session was recorded?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "Does the guarantee still apply if I compare prices and buy it elsewhere?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "In the how-to booklet, who is named as the publisher?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "Whats the differnce in rupees that I still owe the builder",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "Is it compulsory to complete all modules before the exam?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "boarding gate closes when",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "CEO name?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "I slipped on the stairs at work last week and HR is being vague, so am I owed full pay while I'm off?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "What's the wifi password given in the welcome pack",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "pet deposit amount",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "Ma'am, which hall is the chemistry practical in?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "Who do I make the check out to?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "gratuity is payable after how many yrs of servce",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "Were the blood sugar results normal?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "Why does the landlord want to raise the rent?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "Until what age are children covered under my wife's insurance?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "Where was the 2019 conference held?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "EMI bounced on the 5th. Is there a grace period?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "Has the council approved the loft conversion yet?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "What does \"ex gratia\" mean in this letter?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "How loud is the generator at full load?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "To whom should the no objection certificate be addressed",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "freezer temp for the insulin stock",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "Will they tow my car if I park in the visitor bay overnight?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "Which judge heard the appeal?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "maximum file size for uploading the foto",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "We're landing at 11pm and I'm a bit worried, is late check-in allowed at the guest house?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "What was net profit for FY24?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "Did the surveyor find damp in the back bedroom?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "Is TDS deducted on this payout?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "How far is the site from the nearest railway station?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "Whose fault was the collision as per the police report?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "What is the reason given for the delay in handing over the flat?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "Can a 17 year old open this account on their own?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "tyre presure for the rear wheels",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "How much protein is in one scoop?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "Since which date has the new dress code been in force?",
+  "intent": "fact",
+  "split": "final"
+ },
+ {
+  "question": "ingredients in the cough syrup",
+  "intent": "list",
+  "split": "final"
+ },
+ {
+  "question": "What are all the stops on the 42 bus route?",
+  "intent": "list",
+  "split": "final"
+ },
+ {
+  "question": "Who attended the March site meeting?",
+  "intent": "list",
+  "split": "final"
+ },
+ {
+  "question": "I'm packing tonight for the school trek, what things have they asked the kids to carry?",
+  "intent": "list",
+  "split": "final"
+ },
+ {
+  "question": "Every invoice over 50,000 rupees",
+  "intent": "list",
+  "split": "final"
+ },
+ {
+  "question": "How many complaints mention the lift being out of order?",
+  "intent": "list",
+  "split": "final"
+ },
+ {
+  "question": "Which countries does the roaming pack work in?",
+  "intent": "list",
+  "split": "final"
+ },
+ {
+  "question": "Tell me the names of the players who were fined",
+  "intent": "list",
+  "split": "final"
+ },
+ {
+  "question": "What qualifications do they want for the nurse job?",
+  "intent": "list",
+  "split": "final"
+ },
+ {
+  "question": "Pull together any sentences that talk about data privacy",
+  "intent": "list",
+  "split": "final"
+ },
+ {
+  "question": "holidays we get in octobr and november",
+  "intent": "list",
+  "split": "final"
+ },
+ {
+  "question": "Are there foods I should stay away from after the transplant? Tell me each one",
+  "intent": "list",
+  "split": "final"
+ },
+ {
+  "question": "Number of clauses that refer to the guarantor, and which ones",
+  "intent": "list",
+  "split": "final"
+ },
+ {
+  "question": "What questions did the inspectors raise during the visit?",
+  "intent": "list",
+  "split": "final"
+ },
+ {
+  "question": "Write out the spare part numbers for the lawnmower",
+  "intent": "list",
+  "split": "final"
+ },
+ {
+  "question": "Who all have not submitted their timesheets?",
+  "intent": "list",
+  "split": "final"
+ },
+ {
+  "question": "What sort of things count as gross misconduct?",
+  "intent": "list",
+  "split": "final"
+ },
+ {
+  "question": "Enumerate the directors' other business interests",
+  "intent": "list",
+  "split": "final"
+ },
+ {
+  "question": "Which of these drugs need a prescription?",
+  "intent": "list",
+  "split": "final"
+ },
+ {
+  "question": "all the amenities included in the society maintanance",
+  "intent": "list",
+  "split": "final"
+ },
+ {
+  "question": "Apart from tuition, what other costs will a hosteller pay?",
+  "intent": "list",
+  "split": "final"
+ },
+ {
+  "question": "Under the lease, what am I responsible for repairing? Give the full set of items",
+  "intent": "list",
+  "split": "final"
+ },
+ {
+  "question": "Collect the email addresses of the department heads",
+  "intent": "list",
+  "split": "final"
+ },
+ {
+  "question": "Warning signs of a stroke mentioned in the leaflet",
+  "intent": "list",
+  "split": "final"
+ },
+ {
+  "question": "What awards has the architect won?",
+  "intent": "list",
+  "split": "final"
+ },
+ {
+  "question": "Which phone has the longer battery life, the A15 or the M35?",
+  "intent": "comparison",
+  "split": "final"
+ },
+ {
+  "question": "Old boiler vs new boiler running costs",
+  "intent": "comparison",
+  "split": "final"
+ },
+ {
+  "question": "Is the Pune office bigger than the Chennai one?",
+  "intent": "comparison",
+  "split": "final"
+ },
+ {
+  "question": "How do the 2022 and 2023 accident figures compare?",
+  "intent": "comparison",
+  "split": "final"
+ },
+ {
+  "question": "Semi-skimmed or whole, which has more calcium?",
+  "intent": "comparison",
+  "split": "final"
+ },
+ {
+  "question": "We can only afford one school bus vendor, so who works out cheaper over three years, Sunline or Metro?",
+  "intent": "comparison",
+  "split": "final"
+ },
+ {
+  "question": "similarities between sole trader and partnership",
+  "intent": "comparison",
+  "split": "final"
+ },
+ {
+  "question": "What does the premium membership give me that the standard one doesn't?",
+  "intent": "comparison",
+  "split": "final"
+ },
+ {
+  "question": "Did Team Blue outsell Team Red?",
+  "intent": "comparison",
+  "split": "final"
+ },
+ {
+  "question": "Weigh up solar against wind for the farm, going by the report",
+  "intent": "comparison",
+  "split": "final"
+ },
+ {
+  "question": "Is an associate professor's teaching load lighter than a lecturer's?",
+  "intent": "comparison",
+  "split": "final"
+ },
+ {
+  "question": "differance between CGST and SGST",
+  "intent": "comparison",
+  "split": "final"
+ },
+ {
+  "question": "Set the landlord's version of events against the tenant's",
+  "intent": "comparison",
+  "split": "final"
+ },
+ {
+  "question": "Who has more experience, Dr Banerjee or Dr Flynn?",
+  "intent": "comparison",
+  "split": "final"
+ },
+ {
+  "question": "Do the two witness statements agree on the time of the crash?",
+  "intent": "comparison",
+  "split": "final"
+ },
+ {
+  "question": "How is a will different from a living trust?",
+  "intent": "comparison",
+  "split": "final"
+ },
+ {
+  "question": "Against last year, are this year's exam results better or worse?",
+  "intent": "comparison",
+  "split": "final"
+ },
+ {
+  "question": "Rank the four laptops by weight",
+  "intent": "comparison",
+  "split": "final"
+ },
+ {
+  "question": "Hybrid and diesel models, show me how they differ on mileage and service cost",
+  "intent": "comparison",
+  "split": "final"
+ },
+ {
+  "question": "MRI versus CT for knee pain",
+  "intent": "comparison",
+  "split": "final"
+ },
+ {
+  "question": "How do I pair the hearing aids with my phone?",
+  "intent": "how_to",
+  "split": "final"
+ },
+ {
+  "question": "changing the blade on the mitre saw, how?",
+  "intent": "how_to",
+  "split": "final"
+ },
+ {
+  "question": "What steps should I follow if I want to cancel the gym membership?",
+  "intent": "how_to",
+  "split": "final"
+ },
+ {
+  "question": "My son has lost his hall ticket and the exam is Monday, how can we get a duplicate?",
+  "intent": "how_to",
+  "split": "final"
+ },
+ {
+  "question": "How does one go about getting a blue badge?",
+  "intent": "how_to",
+  "split": "final"
+ },
+ {
+  "question": "Take me through assembling the cot",
+  "intent": "how_to",
+  "split": "final"
+ },
+ {
+  "question": "Instructions for lighting the pilot light",
+  "intent": "how_to",
+  "split": "final"
+ },
+ {
+  "question": "how to link aadhar with pan",
+  "intent": "how_to",
+  "split": "final"
+ },
+ {
+  "question": "Talk me through the shutdown sequence for the lathe",
+  "intent": "how_to",
+  "split": "final"
+ },
+ {
+  "question": "How can a nurse log a medication error?",
+  "intent": "how_to",
+  "split": "final"
+ },
+ {
+  "question": "process to get a name corected in the birth certificate",
+  "intent": "how_to",
+  "split": "final"
+ },
+ {
+  "question": "How do we evacuate a wheelchair user from the third floor?",
+  "intent": "how_to",
+  "split": "final"
+ },
+ {
+  "question": "Teach me to calibrate the weighing scale",
+  "intent": "how_to",
+  "split": "final"
+ },
+ {
+  "question": "What's the proper way to dispose of old paint?",
+  "intent": "how_to",
+  "split": "final"
+ },
+ {
+  "question": "Filing an RTI application, how is it to be done?",
+  "intent": "how_to",
+  "split": "final"
+ },
+ {
+  "question": "I keep getting locked out of the payroll portal, how do I unlock my account?",
+  "intent": "how_to",
+  "split": "final"
+ },
+ {
+  "question": "How would I switch my electricity supplier?",
+  "intent": "how_to",
+  "split": "final"
+ },
+ {
+  "question": "Could someone explain how I book annual leave on the new system",
+  "intent": "how_to",
+  "split": "final"
+ },
+ {
+  "question": "What must the cleaner do, in order, after a chemical spill?",
+  "intent": "how_to",
+  "split": "final"
+ },
+ {
+  "question": "How are new volunteers supposed to sign up for the blood drive?",
+  "intent": "how_to",
+  "split": "final"
+ },
+ {
+  "question": "Summary please",
+  "intent": "summary",
+  "split": "final"
+ },
+ {
+  "question": "What's this PDF basically saying?",
+  "intent": "summary",
+  "split": "final"
+ },
+ {
+  "question": "I've got a meeting in ten minutes, catch me up on this report",
+  "intent": "summary",
+  "split": "final"
+ },
+ {
+  "question": "Give an overview of the clinical trial paper",
+  "intent": "summary",
+  "split": "final"
+ },
+ {
+  "question": "Shorten this to a few lines",
+  "intent": "summary",
+  "split": "final"
+ },
+ {
+  "question": "Can u summrise the court judgement",
+  "intent": "summary",
+  "split": "final"
+ },
+ {
+  "question": "What are the main ideas in this chapter?",
+  "intent": "summary",
+  "split": "final"
+ },
+ {
+  "question": "Overall, what is the white paper arguing?",
+  "intent": "summary",
+  "split": "final"
+ },
+ {
+  "question": "Sum this up for a 12 year old",
+  "intent": "summary",
+  "split": "final"
+ },
+ {
+  "question": "Kindly provide a precis of the whole agreement",
+  "intent": "summary",
+  "split": "final"
+ },
+ {
+  "question": "Skim the survey report for me and say what matters most",
+  "intent": "summary",
+  "split": "final"
+ },
+ {
+  "question": "broad outline of the training manual",
+  "intent": "summary",
+  "split": "final"
+ },
+ {
+  "question": "Good evening!",
+  "intent": "small_talk",
+  "split": "final"
+ },
+ {
+  "question": "Thank you so much, you've been a great help",
+  "intent": "small_talk",
+  "split": "final"
+ },
+ {
+  "question": "hellooo",
+  "intent": "small_talk",
+  "split": "final"
+ },
+ {
+  "question": "Right, I'm off, goodnight",
+  "intent": "small_talk",
+  "split": "final"
+ },
+ {
+  "question": "why though",
+  "intent": "unclear",
+  "split": "final"
+ },
+ {
+  "question": "same for the second one",
+  "intent": "unclear",
+  "split": "final"
+ },
+ {
+  "question": "can you explain that again",
+  "intent": "unclear",
+  "split": "final"
+ },
+ {
+  "question": "no the one before",
+  "intent": "unclear",
+  "split": "final"
+ }
+]

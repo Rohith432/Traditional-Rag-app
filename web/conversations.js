@@ -27,7 +27,7 @@ function drawEmpty() {
 
 function setBusy(here, busy) {
   here.busy = busy;
-  $("send").ariaDisabled = String(thread.busy);
+  for (const b of [$("send"), ...$("thread").querySelectorAll(".next button")]) b.ariaDisabled = String(thread.busy);
 }
 
 function reset(id = null) {
@@ -55,8 +55,14 @@ function turn(question) {
 }
 
 function drawAnswer(article, r, question, chosen) {
-  article.append(...answerParts(r, question, () => ask(r.machine.standalone_question, { chosen, fresh: true })));
+  article.append(...answerParts(r, question, () => ask(r.machine.standalone_question, { chosen, fresh: true }), askNext));
   article.dataset.documents = [...new Set(r.machine.sources.map((s) => s.document_id))].join(" ");
+}
+
+function askNext(question) {
+  if (thread.busy) return announce("Wait for the current answer first.");
+  ask(question, { asking: true });
+  $("thread").lastElementChild.querySelector("h2").focus({ preventScroll: true }); // the button is hidden now
 }
 
 const REMOVED = { deleted: "This answer was removed because a document it used was deleted.",
@@ -96,6 +102,7 @@ function outdated(sources, versions) {
 
 // The server removes the text of a deleted or replaced document from saved answers. Do the same on the page.
 function withdraw(documentId, why) {
+  thread.draft?.withhold();
   for (const article of $("thread").querySelectorAll(`article[data-documents~="${CSS.escape(documentId)}"]`)) drawRemoved(article, why);
 }
 
@@ -121,6 +128,7 @@ function keepFailed(here, article, question, options, error) {
     article.remove();
     ask(question, options);
   };
+  article.classList.remove("newest");
   $("failed").append(article);
   alertIn(article, error);
   article.append(el("div", { className: "row tools" }, el("button", { type: "button", textContent: "Try again", onclick: again }),
@@ -133,32 +141,84 @@ function keepFailed(here, article, question, options, error) {
   else tellSaved(elsewhere, true);
 }
 
+// ---------- answers that arrive in pieces ----------
+let streams = typeof ReadableStream === "function" && "body" in Response.prototype;
+
+/** Server-sent events from a response body. They may be split anywhere, even inside a letter. */
+async function* events(body) {
+  const reader = body.getReader(), decoder = new TextDecoder();
+  let rest = "";
+  try {
+    for (let ended = false; !ended;) {
+      const { done, value } = await reader.read();
+      ended = done;
+      rest += decoder.decode(value, { stream: !done });
+      const whole = rest.split(/\r?\n\r?\n/);
+      rest = whole.pop(); // without its empty line an event is not complete
+      for (const lines of whole.map((e) => e.split(/\r?\n/))) {
+        const field = (name) => lines.filter((l) => l.startsWith(`${name}:`)).map((l) => l.slice(name.length + 1).replace(/^ /, "")).join("\n");
+        if (field("data")) yield { name: field("event"), data: JSON.parse(field("data")) };
+      }
+    }
+  } finally { reader.cancel().catch(() => {}); }
+}
+
+/** The answer, with its draft shown on the way. Nothing when this server does not stream. */
+async function streamed(options, draft) {
+  let r;
+  try { r = await api("/ask/stream", options); } catch (e) {
+    if (e.status !== 405 && (e.status !== 404 || e.problem)) throw e;
+    streams = false;
+    return null;
+  }
+  const cut = new Error("The connection was lost before the answer was complete. Look under Conversations in a moment, or try again.");
+  try {
+    for await (const { name, data } of events(r.body)) {
+      if (name === "reading") draft.say(`Reading ${plural(data.passages, "passage")}…`);
+      else if (name === "text") draft.add(data.text);
+      else if (name === "done") return data;
+      else if (name === "error") throw failure(data.status, data.detail);
+    }
+  } catch (e) { throw e.status ? e : cut; }
+  throw cut;
+}
+
 async function ask(question, { chosen = choices(), fresh = false, asking = fresh || mode() === "ask" } = {}) {
   if (thread.busy) return;
   const versions = new Map(documents.map((d) => [d.id, d.version])), here = thread, article = turn(question), wantSteps = $("debug").checked;
-  const waiting = el("p", { className: "muted", textContent: asking ? "Searching your documents and writing an answer…" : "Searching your documents…" });
+  const draft = draftView("Searching your documents…"), waiting = draft.node;
   article.append(waiting);
+  $("thread").querySelector(".newest")?.classList.remove("newest");
+  article.classList.add("newest");
   for (const old of [...$("failed").children]) if (old.querySelector("h2").textContent === question) old.remove();
   $("thread").append(article);
   drawEmpty();
   article.scrollIntoView({ block: "start" });
-  announce(waiting.textContent);
+  announce("Searching your documents…");
+  here.draft = draft;
   setBusy(here, true);
   const body = { question, debug: wantSteps, ...chosen, ...(asking && { format: "both", conversation_id: here.id || "new", use_cache: !fresh }) };
   try {
-    const r = await (await api(asking ? "/ask" : "/search", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json();
+    const options = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+    let r = asking && streams ? await streamed(options, draft) : null;
+    if (!r) {
+      if (asking) draft.say("Searching your documents and writing an answer…");
+      r = await (await api(asking ? "/ask" : "/search", options)).json();
+    }
     if (!asking) {
       waiting.remove();
       return drawResults(article, r, question, wantSteps);
     }
     await refresh().catch(() => {}); // without an answer, the list already on the page is used
     const gone = outdated(r.machine.sources, versions);
-    waiting.remove();
     here.id = r.conversation_id;
     if (r.turn_id) article.dataset.turn = r.turn_id;
     if (here !== thread && !here.id) throw new Error("The answer could not be saved, and its conversation is no longer open.");
-    if (gone) drawRemoved(article, gone);
-    else drawAnswer(article, r, question, chosen);
+    keepPlace(article, () => {
+      waiting.remove();
+      if (gone) drawRemoved(article, gone);
+      else drawAnswer(article, r, question, chosen);
+    });
     if (here === thread) remember(here.id);
     else if (here.id && here.id === thread.id) $("thread").append(article); // it was left and opened again meanwhile
     const text = gone ? REMOVED[gone] : r.human.plain_text;
@@ -172,8 +232,12 @@ async function ask(question, { chosen = choices(), fresh = false, asking = fresh
       e.message = "This conversation no longer exists. Try again to ask in a new one.";
       loadConversations();
     }
+    if (asking && !e.status) setTimeout(loadConversations, 5000); // the server goes on writing, and saves the answer
     keepFailed(here, article, question, { chosen, fresh, asking }, e);
-  } finally { setBusy(here, false); }
+  } finally {
+    here.draft = null;
+    setBusy(here, false);
+  }
 }
 
 // ---------- saved conversations ----------

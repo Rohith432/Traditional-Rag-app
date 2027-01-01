@@ -20,10 +20,12 @@ async function api(path, options = {}) {
   if (r.ok) return r;
   let detail = "";
   try { detail = (await r.json()).detail; } catch { /* no JSON body */ }
-  const error = new Error(typeof detail === "string" && detail ? detail : `The request failed (${r.status}).`);
-  error.status = r.status;
-  if (r.status === 401) showLogin();
-  throw error;
+  throw Object.assign(failure(r.status, detail), { problem: /problem\+json/.test(r.headers.get("Content-Type")) });
+}
+
+function failure(status, detail) {
+  if (status === 401) showLogin();
+  return Object.assign(new Error(typeof detail === "string" && detail ? detail : `The request failed (${status}).`), { status });
 }
 
 // Read out by screen readers. Cleared first, so the same message is read twice if it happens twice.

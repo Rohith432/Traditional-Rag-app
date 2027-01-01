@@ -20,7 +20,7 @@ Scanned pages and images are read with text recognition, which can misread numbe
 them. Scans are read as English unless the person running the app has set other languages.
 
 Text in pictures inside Word, Excel, PowerPoint and PDF files is read the same way. Small icons are skipped, and the document names any
-picture that could not be read. Word's automatic clause numbers are included, so you can ask about "clause 4.2".
+picture that could not be read. Word's automatic clause numbers are included, so you can ask about "clause 4.2". Comments on Excel cells are included too.
 
 If a file shows **Failed**, the reason is below its name. Common ones are a password, a damaged file, or no text to read.
 
@@ -37,7 +37,11 @@ Choose **Ask**, type a question and press Enter. Shift and Enter starts a new li
 - To follow up, just ask: "and for part-time staff?" works. **Understood as** shows the full question that was searched, so check it
   when an answer looks off.
 - To summarise a document, name it. A short one is read whole. For a long one the answer says that it is based on passages from across it.
+- **You could ask** offers questions when yours was short, was not answered, or matched two versions of a document. Tap one to ask it.
 - Choose **New conversation** when you change the subject.
+
+The answer appears as it is written. This is a draft: when it is finished, its sources are checked and the final answer takes its place.
+You can leave meanwhile; the answer will be in the conversation.
 
 If a question fails, it stays above the box with the reason. **Try again** asks it in its own conversation, even if you opened another.
 

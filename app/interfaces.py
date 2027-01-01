@@ -135,6 +135,8 @@ class LLM(Protocol):
 
     def complete(self, system: str, user: str) -> Completion: ...
 
+    # Optional: stream(system, user, on_text) gives the text in pieces as it arrives, and returns the same Completion.
+
 
 class ProviderError(Exception):
     """A model provider failed. The message is safe to show: it never contains the key."""

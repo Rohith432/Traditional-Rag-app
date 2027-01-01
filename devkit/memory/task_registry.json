@@ -715,5 +715,78 @@
    "security"
   ],
   "status": "done"
+ },
+ {
+  "id": "T31",
+  "objective": "Better intent rules, measured on unseen questions, and a second look at the intent after the search",
+  "agent": "conversation",
+  "kind": "code",
+  "depends_on": [
+   "T26"
+  ],
+  "inputs": [],
+  "outputs": [
+   "app/query/phrases.py",
+   "app/query/evidence.py"
+  ],
+  "acceptance": [
+   "Unseen questions scored once"
+  ],
+  "tags": [],
+  "status": "done"
+ },
+ {
+  "id": "T32",
+  "objective": "Stream the draft, then the checked answer, through providers, API and interface",
+  "agent": "generation",
+  "kind": "code",
+  "depends_on": [
+   "T27"
+  ],
+  "inputs": [],
+  "outputs": [
+   "app/generation/draft.py"
+  ],
+  "acceptance": [
+   "Draft never shows what the answer hides"
+  ],
+  "tags": [],
+  "status": "done"
+ },
+ {
+  "id": "T33",
+  "objective": "Read comments on Excel cells",
+  "agent": "ingestion",
+  "kind": "code",
+  "depends_on": [],
+  "inputs": [],
+  "outputs": [
+   "app/ingestion/parsers.py"
+  ],
+  "acceptance": [
+   "Found by search"
+  ],
+  "tags": [],
+  "status": "done"
+ },
+ {
+  "id": "T34",
+  "objective": "Independently review the new parts",
+  "agent": "qa",
+  "kind": "debugging",
+  "depends_on": [
+   "T31",
+   "T32",
+   "T33"
+  ],
+  "inputs": [],
+  "outputs": [
+   "docs/REVIEW.md"
+  ],
+  "acceptance": [
+   "Findings reproduced"
+  ],
+  "tags": [],
+  "status": "done"
  }
 ]

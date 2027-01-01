@@ -54,6 +54,7 @@ Interactive reference at `/docs`. Send `Authorization: Bearer <key>`.
 | `GET /api/documents/{id}/file` | Original file |
 | `POST /api/search` | Passages only |
 | `POST /api/ask` | Answer with sources. `format` is `machine`, `human` or `both`; `conversation_id` is `new` or a saved one; `"debug": true` shows every step |
+| `POST /api/ask/stream` | The same answer, with the draft in pieces first (server-sent events) |
 | `GET /api/conversations` | Saved conversations; add `/{id}` to open, rename (`PATCH`) or `DELETE` one |
 | `GET /api/schemas` | JSON Schemas of both answer forms and of errors |
 

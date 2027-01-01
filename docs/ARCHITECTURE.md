@@ -59,6 +59,8 @@ less than it costs in latency, D is the fallback.
 | ADR-11 | Cache exact repeats only, per user | Near-match caches gave 4.7 to 34% wrong answers in one study | Proof of a safe method on our data |
 | ADR-12 | The model writes cited text; code builds JSON and the reading layout | One provider refuses both together; works with every provider | A provider-neutral citation format |
 | ADR-13 | Rules find the intent. It can widen the search, limit a summary or comparison to named documents, change the format, or skip the search for a greeting or an empty request. When unsure, search normally | Misrouting "no search" is the least reliable choice | A labelled set showing a model does better |
+| ADR-14 | After the one search, rules look at the passages again. They can turn a plain question into a list or steps, use more passages of the same search, and suggest questions to tap. They never search again or call a model | A second search would make this corrective RAG, which the brief rules out | Reclassifying by model measured to do better |
+| ADR-15 | Show the draft while it is written, then replace it with the checked answer | Checks need the whole answer; hiding the draft makes people wait | Checks that work sentence by sentence |
 | ADR-8 | Python retrieval metrics are the gate; RAGAS is secondary | LLM judges can be wrong | Agreement with human labels |
 
 ### Measured: storage spike

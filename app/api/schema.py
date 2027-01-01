@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-VERSION = "1.1"  # the minor number rises when fields are added, the major one when any is removed or changes meaning
+VERSION = "1.2"  # the minor number rises when fields are added, the major one when any is removed or changes meaning
 DIALECT = "https://json-schema.org/draft/2020-12/schema"
 
 Status = Literal["answered", "partial", "uncited", "not_found", "needs_clarification", "small_talk"]
@@ -78,13 +78,15 @@ class Answer(Model):
     finish_reason: Literal["stop", "length", "refusal", "other"] | None = Field(None, description="Null: no model was called")
     question: str = Field(description="As typed")
     standalone_question: str = Field(description="As searched, complete without the conversation")
-    intent: str = "fact"
+    intent: str = Field("fact", description="fact, how_to, comparison, list, summary, small_talk or unclear")
+    intent_before_search: str = Field("", description="The intent read from the question alone, when the passages found changed it")
     assumption: str = Field("", description="How an unclear question was read, or empty")
     answer: str = Field(description="Text with [n] markers")
     claims: list[ClaimOut] = []
     citations: list[int] = []
     missing: list[str] = Field([], description="What the model reports the sources do not say. Empty: none reported")
     conflicts: list[Conflict] = Field([], description="Disagreements the model reports. Empty: none reported")
+    suggestions: list[str] = Field([], description="Questions to ask next, about documents that were found")
     issues: list[IssueOut] = []
     warnings: list[str] = Field([], description="The messages of `issues`")
     sources: list[SourceOut] = []
@@ -152,6 +154,7 @@ class HumanAnswer(Model):
     disagreements: list[Disagreement] = []
     missing: list[str] = []
     next_steps: list[str] = []
+    try_asking: list[str] = Field([], description="Questions to offer as buttons")
     sources: list[Place] = Field([], description="Cited passages")
     also_read: list[Place] = Field([], description="Passages the model read but did not cite")
     about: str = Field("", description="How the answer was made, in one line")
@@ -283,7 +286,7 @@ def human(a: dict) -> HumanAnswer:
         answer=blocks(a["answer"]), cautions=[i["message"] for i in a["issues"] if i["code"] != "uncited"],
         disagreements=[Disagreement(statements=[claims[c] for c in x["claim_ids"] if c in claims],
                                     places=[places[n] for n in x["source_numbers"] if n in places]) for x in a["conflicts"]],
-        missing=a["missing"], next_steps=steps, sources=[places[n] for n in sorted(a["citations"]) if n in places],
+        missing=a["missing"], next_steps=steps, try_asking=a["suggestions"], sources=[places[n] for n in sorted(a["citations"]) if n in places],
         also_read=[p for n, p in places.items() if n not in a["citations"]], about=_about(a))
     out.plain_text = as_text(out)
     return out
@@ -333,7 +336,7 @@ def as_text(h: HumanAnswer) -> str:
     if h.disagreements:
         parts.append("The documents disagree:\n" + "\n".join(
             "- " + " / ".join([s.text + "".join(f" [{n}]" for n in s.source_numbers) for s in d.statements] or [place(p) for p in d.places]) for d in h.disagreements))
-    for title, lines in (("Not in the documents:", h.missing), ("Next steps:", h.next_steps),
+    for title, lines in (("Not in the documents:", h.missing), ("Next steps:", h.next_steps), ("You could ask:", h.try_asking),
                          ("Sources:", [f"[{p.number}] {place(p)}" for p in h.sources])):
         if lines:
             parts.append(title + "\n" + "\n".join(x if title == "Sources:" else f"- {x}" for x in lines))
