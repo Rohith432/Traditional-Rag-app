@@ -9,7 +9,8 @@ from statistics import quantiles
 
 from app.interfaces import Block, Chunk
 
-SENTENCE = re.compile(r"(?<=[.!?\u0964\u3002])\s+(?=\S)|\n+")
+SENTENCE = re.compile(r"(?<=[.!?\u0964\u3002])\s+(?=\S)|\n+|(?<=[\u3002\uff01\uff1f])(?=[^\s\u3002\uff01\uff1f\u300d\u300f\u201d\u2019\uff09])")
+LABEL = re.compile(r"[(\[]?\w{1,6}([.)]\w{1,4})*[.)\]]{1,2}")  # a clause or list number, such as 4.2. or (a)
 
 
 def count_tokens(text: str) -> int:
@@ -128,6 +129,8 @@ def _units(block: Block, base: int, size: int) -> list[Unit]:
     splitter = SENTENCE if block.kind == "text" else re.compile(r"\n")
     spans, pos = [], 0
     for m in splitter.finditer(block.text):
+        if m.start() - pos < 20 and "\n" not in m[0] and LABEL.fullmatch(block.text, pos, m.start()):
+            continue  # keep "4.2." with its clause
         spans.append((pos, m.start(), "\n\n" in m[0]))
         pos = m.end()
     spans.append((pos, len(block.text), False))

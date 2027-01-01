@@ -9,6 +9,8 @@ import unicodedata
 from dataclasses import dataclass, field
 from decimal import Decimal
 
+from app.scripts import UNSPACED
+
 CITATION = re.compile(r"\[(\d{1,3}(?:\s*,\s*\d{1,3})*)\]")
 
 # ---------- sentences ----------
@@ -159,6 +161,7 @@ def figures(text: str) -> list[Figure]:
 def _plain(text: str) -> str:
     text = re.sub(r"(?<=\d)[\u2070-\u2079\u00b9\u00b2\u00b3]+|(?=[\u00bc-\u00be])", " ", text)  # 10², 2½
     text = "".join(str(unicodedata.decimal(c)) if c.isdecimal() else c for c in unicodedata.normalize("NFKC", text))
+    text = re.sub(rf"(?<={UNSPACED})(?=\d)|(?<=\d)(?={UNSPACED})", " ", text)
     return re.sub(r"(?<=\d):00\b", "", text)
 
 

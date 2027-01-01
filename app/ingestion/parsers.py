@@ -4,18 +4,22 @@ from __future__ import annotations
 import csv
 import io
 import json
+import posixpath
 import re
 import subprocess
 import tempfile
 import time
 import zipfile
 from decimal import Decimal
+from fractions import Fraction
 from functools import lru_cache
 from pathlib import Path
 
+from app.ingestion.numbering import Numbering
+from app.ingestion.pictures import SECONDS, OcrError, Pictures, recognise
 from app.interfaces import Block, Parsed
 
-VERSION = "3"
+VERSION = "4"
 CODE = {".py", ".js", ".ts", ".tsx", ".jsx", ".java", ".go", ".rs", ".c", ".h", ".cpp", ".cs", ".rb", ".php",
         ".sh", ".sql", ".yaml", ".yml", ".toml", ".kt", ".swift", ".css"}
 IMAGES = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".webp"}
@@ -23,7 +27,6 @@ OFFICE = {".docx", ".xlsx", ".pptx"}
 SUPPORTED = {".pdf", ".doc", ".txt", ".md", ".html", ".htm", ".csv", ".json", ".xml"} | OFFICE | CODE | IMAGES
 MAX_UNZIPPED = 300 * 1024 * 1024
 MAX_ROWS = 50_000
-PICTURE_SECONDS = 40  # time for reading pictures on PDF pages that also have typed text
 SUPERSCRIPT = str.maketrans("0123456789+-", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻")
 
 
@@ -66,13 +69,13 @@ def parse(name: str, data: bytes, max_pages: int = 1000, ocr_languages: str = "e
         if ext == ".pdf":
             out = _pdf(data, max_pages, ocr_languages)
         elif ext == ".docx":
-            out = _docx(data)
+            out = _docx(data, ocr_languages)
         elif ext == ".doc":
-            out = _docx(_doc_to_docx(data))
+            out = _docx(_doc_to_docx(data), ocr_languages)
         elif ext == ".pptx":
-            out = _pptx(data)
+            out = _pptx(data, ocr_languages)
         elif ext == ".xlsx":
-            out = _xlsx(data)
+            out = _xlsx(data, ocr_languages)
         elif ext in IMAGES:
             out = _image(data, max_pages, ocr_languages)
         else:
@@ -182,22 +185,68 @@ def _shown(value, code: str):
         return value
     before, after, zeros, percent = _format(code or "General")
     if not (before or after or zeros):
-        return value
+        pattern = _pattern(value, code or "General")
+        return value if pattern is None else pattern
     number = Decimal(format(value, ".15g") if isinstance(value, float) else value)  # the digits Excel keeps
     text = format((abs(number) * 100).normalize(), "f") if percent else str(abs(value))
     return f"{'-' if value < 0 else ''}{before}{text.zfill(zeros) if text.isdigit() else text}{after}"
 
 
+def _pattern(value, code: str) -> str | None:
+    """Telephone-like patterns as shown. Fractions and scaled numbers keep the stored value, with what is shown."""
+    chosen, conditions = None, False
+    for part in re.split(r';(?=(?:[^"]*"[^"]*")*[^"]*$)', code)[:3]:
+        if m := re.search(r"\[([<>]=?|=|<>)(-?[\d.]+)\]", part):
+            conditions, limit = True, float(m[2])
+            fits = {"<": value < limit, ">": value > limit, "<=": value <= limit, ">=": value >= limit,
+                    "=": value == limit, "<>": value != limit}[m[1]]
+            if not fits:
+                continue
+        chosen = part
+        break
+    if chosen is None or value < 0 and not conditions:
+        return None
+    plain = re.sub(r"[_*].|\[[^\]]*\]", "", chosen)
+    plain = re.sub(r'"([^"]*)"|\\(.)', lambda m: "".join(chr(0xE000 + ord(c)) if ord(c) < 0x1000 else c for c in m[1] or m[2] or ""), plain)
+
+    def literal(text: str) -> str:
+        return "".join(chr(ord(c) - 0xE000) if 0xE000 <= ord(c) < 0xF000 else c for c in text)
+    if m := re.fullmatch(r"([#0? ]*[#0?] +)?([#0?]+) */ *([#0?]+|\d+) *", plain):
+        exact = Fraction(str(value))
+        whole = int(exact) if m[1] else 0
+        rest = exact - whole
+        rest = (Fraction(round(rest * int(m[3])), int(m[3])) if m[3].isdigit() and int(m[3]) else
+                rest.limit_denominator(10 ** min(len(m[3]), 6) - 1))
+        if rest == 1 and m[1]:
+            whole, rest = whole + 1, Fraction(0)
+        if not rest:
+            return None if whole == value else f"{value} (shown as {whole})"
+        part = f"{rest.numerator * (int(m[3]) // rest.denominator)}/{m[3]}" if m[3].isdigit() and int(m[3]) else str(rest)
+        return f"{value} (shown as {f'{whole} ' if whole else ''}{part})"
+    if m := re.fullmatch(r"([^#0?.,]*)([#0?,]*[#0?])(?:\.([#0?]*))?(,+)([^#0?.,]*)", plain):
+        scaled = Decimal(str(value)).scaleb(-3 * len(m[4]))
+        text = f"{scaled:{',' if ',' in m[2] else ''}.{len(m[3] or '')}f}"
+        return f"{value} (shown as {literal(m[1])}{text}{literal(m[5])})"
+    slots = len(re.findall(r"[#0?]", plain))
+    if isinstance(value, int) and slots > 3 and re.fullmatch(r"[#0?\s()/+\-\uE000-\uEFFF]+", plain) and re.search(
+            r"[#0?][^#0?]+[#0?]", plain):
+        digits, out = str(value).zfill(plain.count("0")), []
+        for c in reversed(plain):
+            if c not in "#0?":
+                out.append(c)
+            elif digits:
+                slots -= 1
+                out.append(digits if not slots else digits[-1])  # the first place takes any digits left over
+                digits = digits[:-1] if slots else ""
+        return literal("".join(reversed(out))).strip()
+    return None
+
+
 def _ocr(image, languages: str) -> str:
-    import pytesseract
     try:
-        return pytesseract.image_to_string(image, lang=languages, timeout=60)
-    except pytesseract.TesseractNotFoundError:
-        raise ParseError("This needs text recognition, which is not installed on the server") from None
-    except pytesseract.TesseractError:
-        raise ParseError(f"Text recognition failed; check that the languages '{languages}' are installed") from None
-    except RuntimeError:
-        raise ParseError("Text recognition took too long") from None
+        return recognise(image, languages)[0]
+    except OcrError as e:
+        raise ParseError(str(e)) from None
 
 
 def _pdf(data: bytes, max_pages: int, languages: str) -> Parsed:
@@ -207,7 +256,8 @@ def _pdf(data: bytes, max_pages: int, languages: str) -> Parsed:
         doc = pdfium.PdfDocument(data)
     except pdfium.PdfiumError as e:
         raise ParseError("The PDF is password-protected" if "assword" in str(e) else "The PDF is damaged") from None
-    warnings, pages, ocr, scanned, unread = [], [], [], set(), []
+    warnings, pages, ocr, scanned, unread, silent = [], [], [], set(), [], []
+    small, pictures = {}, Pictures(languages)
     try:
         if len(doc) > max_pages:
             raise ParseError(f"The PDF has {len(doc)} pages; the limit is {max_pages}")
@@ -218,28 +268,35 @@ def _pdf(data: bytes, max_pages: int, languages: str) -> Parsed:
             text = textpage.get_text_range().replace("\r\n", "\n")
             short = len(text.strip()) < 20
             if short or _has_unread_picture(page, textpage):
-                if not short and spent > PICTURE_SECONDS:
+                if not short and spent > SECONDS:
                     unread.append(str(n + 1))
                 else:
                     start = time.monotonic()
                     try:
-                        found = _ocr(page.render(scale=200 / 72).to_pil(), languages)
+                        found, _ = recognise(page.render(scale=200 / 72).to_pil(), languages)
                         if new := _new_lines(found, text):
                             text = f"{text.strip()}\n\n{new}".strip()
                             ocr.append(n + 1)
                             if short:
                                 scanned.add(n)
-                    except ParseError as e:
+                        elif not short:
+                            silent.append(str(n + 1))
+                    except OcrError as e:
                         warnings.append(f"Page {n + 1}: {e}")
                     if not short:
                         spent += time.monotonic() - start
                 if not text.strip():
                     warnings.append(f"Page {n + 1}: no text found")
+            else:
+                small[n] = _small_pictures(page, textpage, pictures, n + 1)
             pages.append(text)
     finally:
         doc.close()
     if ocr:
         warnings.append(f"Text recognition was used on page(s) {', '.join(map(str, ocr))}; check important numbers")
+    if silent:
+        warnings.append(f"Large pictures on page(s) {', '.join(silent)} gave no readable text; check them if they contain any")
+    warnings += pictures.warnings()
     if unread:
         warnings.append(f"Large pictures were not read on page(s) {', '.join(unread)}, because it would take too long")
     pages = _join_hyphens(pages)
@@ -248,6 +305,7 @@ def _pdf(data: bytes, max_pages: int, languages: str) -> Parsed:
     with pdfplumber.open(io.BytesIO(data)) as plumber:
         for n, text in enumerate(pages):
             blocks.append(Block(text, n + 1))
+            blocks += [Block(t, n + 1) for p in small.get(n, []) if (t := _new_lines(p, text))]
             try:
                 if n not in scanned:
                     for rows in plumber.pages[n].extract_tables():
@@ -267,9 +325,49 @@ def _pdf(data: bytes, max_pages: int, languages: str) -> Parsed:
     return Parsed(blocks, warnings)
 
 
+def _small_pictures(page, textpage, pictures: Pictures, number: int) -> list[str]:
+    """Text in pictures that share the page with typed text, unless typed text already lies over them."""
+    left, bottom, right, top = page.get_bbox()
+    boxes, turn, rendered, out = [], page.get_rotation(), None, []
+    for x0, y0, x1, y1 in _picture_boxes(page):
+        x0, y0, x1, y1 = max(x0, left), max(y0, bottom), min(x1, right), min(y1, top)
+        if x1 - x0 > 30 and y1 - y0 > 9 and (x1 - x0) * (y1 - y0) > 600:  # points: smaller ones are icons and lines
+            boxes.append((x0, y0, x1, y1))
+    if not boxes or len(boxes) > 200:
+        return []
+    typed = [textpage.get_rect(i) for i in range(textpage.count_rects())]
+    scale = min(300 / 72, 6000 / max(right - left, top - bottom))
+    for x0, y0, x1, y1 in boxes:
+        over = sum(max(0, min(x1, c) - max(x0, a)) * max(0, min(y1, d) - max(y0, b)) for a, b, c, d in typed)
+        if over > 0.1 * (x1 - x0) * (y1 - y0):
+            continue
+        rendered = rendered or page.render(scale=scale).to_pil().convert("RGB")
+        box = {0: (x0 - left, top - y1, x1 - left, top - y0), 90: (y0 - bottom, x0 - left, y1 - bottom, x1 - left),
+               180: (right - x1, y0 - bottom, right - x0, y1 - bottom),
+               270: (top - y1, right - x1, top - y0, right - x0)}[turn]
+        crop = rendered.crop([round(v * scale) for v in box])
+        key = f"{crop.size}{hash(crop.resize((32, 32)).convert('L').tobytes())}"  # a logo is drawn the same on each page
+        if key not in pictures.seen:
+            pictures.seen.add(key)
+            text = pictures.image(crop, f"page {number}")
+            if not text and turn:  # the page is shown turned, but the picture was not turned with it
+                text = pictures.image(crop.rotate(turn, expand=True), f"page {number}")
+            if text:
+                out.append(text)
+    return out
+
+
+def _picture_boxes(page):
+    import pypdfium2.raw as pdfium_c
+    for image in page.get_objects(filter=[pdfium_c.FPDF_PAGEOBJ_IMAGE]):
+        box, form = image.get_bounds(), image.container
+        while form is not None:  # bounds inside a form are in the form's own coordinates
+            box, form = form.get_matrix().on_rect(*box), form.container
+        yield box
+
+
 def _has_unread_picture(page, textpage) -> bool:
     """True if pictures cover half the page and typed text covers little of their height. Searchable scans are not."""
-    import pypdfium2.raw as pdfium_c
     left, bottom, right, top = page.get_bbox()
     sideways = page.get_rotation() in (90, 270)
     area, pictures, typed = 0.0, set(), set()
@@ -278,10 +376,7 @@ def _has_unread_picture(page, textpage) -> bool:
         low, high = ((x0 - left) / (right - left), (x1 - left) / (right - left)) if sideways else (
             (y0 - bottom) / (top - bottom), (y1 - bottom) / (top - bottom))
         return range(max(0, int(low * 20)), min(19, int(high * 20)) + 1)
-    for image in page.get_objects(filter=[pdfium_c.FPDF_PAGEOBJ_IMAGE]):
-        box, form = image.get_bounds(), image.container
-        while form is not None:  # bounds inside a form are in the form's own coordinates
-            box, form = form.get_matrix().on_rect(*box), form.container
+    for box in _picture_boxes(page):
         x0, y0, x1, y1 = max(box[0], left), max(box[1], bottom), min(box[2], right), min(box[3], top)
         if x1 > x0 and y1 > y0:
             area += (x1 - x0) * (y1 - y0)
@@ -428,13 +523,15 @@ def _unwrap(el):
 class _Word:
     """Reads the XML itself, because python-docx leaves out insertions, content controls, text boxes and notes."""
 
-    def __init__(self, data: bytes):
+    def __init__(self, data: bytes, languages: str):
         from docx import Document
         doc = Document(io.BytesIO(data))
         self.part, self.body = doc.part, doc.element.body
         self.styles = {s.style_id: s.name or "" for s in doc.styles}
         self.blocks, self.warnings, self.trail, self.deleted = [], [], [], []
-        self.notes = {}
+        self.pictures, self.notes = Pictures(languages), {}
+        self.numbering = Numbering(next((root for _, root in self.parts("/numbering")), None),
+                                   next((root for _, root in self.parts("/styles")), None))
         for kind, label in (("footnote", "Footnote"), ("endnote", "Endnote"), ("comment", "Comment")):
             for _, root in self.parts(f"/{kind}s"):
                 self.notes |= {(f"{kind}Reference", _attr(n, "id")): (label, n) for n in root if not _attr(n, "type")}
@@ -458,7 +555,12 @@ class _Word:
                 self.blocks[start:] = [b for b in new if not (b.text in seen or seen.add(b.text))]
         if self.deleted:
             self.warnings.append(f"Text marked as deleted was left out: {_some([_quote(t) for t in self.deleted])}")
-        return Parsed(self.blocks, self.warnings)
+        if self.numbering.unusual:
+            self.warnings.append("Some automatic numbers use a style that is shown here as 1, 2, 3")
+        if self.numbering.doubtful:
+            self.warnings.append("A lower clause comes before the first main clause, so some automatic numbers may differ "
+                                 "from those in Word")
+        return Parsed(self.blocks, self.warnings + self.pictures.warnings())
 
     @property
     def section(self) -> str:
@@ -482,12 +584,19 @@ class _Word:
 
     def paragraph(self, p):
         later = []
-        text = self.inline(p, later)
+        text = self.numbered(p, later)
         style = self.styles.get(_attr(_child(p, "pPr", "pStyle"), "val"), "")
         if (m := re.match(r"Heading (\d)", style)) and text.strip():
             self.trail = [x for x in self.trail if x[0] < int(m[1])] + [(int(m[1]), text.strip())]
         self.blocks.append(Block(text, section=self.section))
         self.add(later)
+
+    def numbered(self, p, later: list) -> str:
+        """The paragraph's text after its automatic number."""
+        text, properties = self.inline(p, later), _child(p, "pPr")
+        gone = any(_child(properties, "rPr", mark) is not None for mark in ("del", "moveFrom"))
+        label = "" if gone and not text.strip() else self.numbering.label(properties)
+        return f"{label} {text}" if label and text.strip() else text
 
     def add(self, later: list):
         """Text boxes, charts and notes follow the paragraph or table that holds them."""
@@ -502,7 +611,7 @@ class _Word:
                     trail = self.trail
                     self.walk(box)
                     self.trail = trail
-            self.blocks += _graphics(el, self.part, self.warnings, None, self.section)
+            self.blocks += _graphics(el, self.part, self.warnings, self.pictures, None, self.section)
 
     def inline(self, root, later: list) -> str:
         out = []
@@ -555,7 +664,7 @@ class _Word:
                     if _tag(el) == "tbl":
                         nested.append(el)
                     elif _tag(el) == "p":
-                        parts.append(self.inline(el, later))
+                        parts.append(self.numbered(el, later))
                     elif _tag(el) == "del":
                         self.skip(el)
                 text, merged = "\n".join(parts), _child(tc, "tcPr", "vMerge")
@@ -575,16 +684,23 @@ def _between(el, top):
         yield el
 
 
-def _docx(data: bytes) -> Parsed:
-    return _Word(data).read()
+def _docx(data: bytes, languages: str) -> Parsed:
+    return _Word(data, languages).read()
 
 
-def _graphics(el, part, warnings: list[str], page: int | None, section: str) -> list[Block]:
-    """Values of charts and text of diagrams, which are stored in separate parts of an Office file."""
+def _graphics(el, part, warnings: list[str], pictures: Pictures, page: int | None, section: str) -> list[Block]:
+    """Values of charts, and text of diagrams and pictures, which are stored in separate parts of an Office file."""
     from defusedxml import ElementTree
     blocks, where = [], f"Slide {page}" if page else section or "The document"
     for ref in el.iter():
         tag = _tag(ref)
+        if tag in ("blip", "imagedata"):
+            rel = part.rels.get(_attr(ref, "embed") or _attr(ref, "link") or _attr(ref, "id"))
+            if rel is not None and rel.is_external:
+                pictures.missing(where)
+            elif rel is not None and (t := pictures.text(rel.target_part.blob, where)):
+                blocks.append(Block(t, page, section))
+            continue
         if tag not in ("chart", "relIds") or not (rid := _attr(ref, "id" if tag == "chart" else "dm")):
             continue
         try:
@@ -668,9 +784,9 @@ def _doc_to_docx(data: bytes) -> bytes:
             raise ParseError("The .doc file could not be converted") from None
 
 
-def _pptx(data: bytes) -> Parsed:
+def _pptx(data: bytes, languages: str) -> Parsed:
     from pptx import Presentation
-    blocks, warnings = [], []
+    blocks, warnings, pictures = [], [], Pictures(languages)
     for n, slide in enumerate(Presentation(io.BytesIO(data)).slides, 1):
         title = slide.shapes.title.text if slide.shapes.title is not None else f"Slide {n}"
         stack = list(slide.shapes)[::-1]
@@ -683,21 +799,21 @@ def _pptx(data: bytes) -> Parsed:
                     blocks.append(t)
             elif shape.has_text_frame:
                 blocks.append(Block(shape.text_frame.text, n, title))
-            elif _tag(shape._element) == "graphicFrame":
-                blocks += _graphics(shape._element, slide.part, warnings, n, title)
+            elif _tag(shape._element) in ("graphicFrame", "pic"):
+                blocks += _graphics(shape._element, slide.part, warnings, pictures, n, title)
         for el in slide._element.iter():  # python-pptx skips shapes and equations that have alternative versions
             if _tag(el) == "AlternateContent" and len(el):
                 blocks.append(Block("\n".join(_paragraphs(el[0])) or "".join(
                     t.text or "" for t in el[0].iter() if _tag(t) == "t"), n, title))
-                blocks += _graphics(el[0], slide.part, warnings, n, title)
+                blocks += _graphics(el[0], slide.part, warnings, pictures, n, title)
         if slide.has_notes_slide and (tf := slide.notes_slide.notes_text_frame) is not None:
             blocks.append(Block(tf.text, n, f"{title} (notes)"))
-    return Parsed(blocks, warnings)
+    return Parsed(blocks, warnings + pictures.warnings())
 
 
-def _xlsx(data: bytes) -> Parsed:
+def _xlsx(data: bytes, languages: str) -> Parsed:
     from openpyxl import load_workbook
-    blocks, warnings = [], []
+    blocks, warnings, pictures = [], [], Pictures(languages)
     book = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
     try:
         for sheet in book.worksheets:
@@ -724,12 +840,50 @@ def _xlsx(data: bytes) -> Parsed:
                                 "formula itself was kept. Open and save the file in Excel, then upload it again")
             if t := _table(rows, section=f"Sheet: {sheet.title}"):
                 blocks.append(t)
+            blocks += _sheet_drawing(data, sheet._worksheet_path, f"Sheet: {sheet.title}", pictures, warnings)
     finally:
         book.close()
     with zipfile.ZipFile(io.BytesIO(data)) as z:
         if any(re.match(r"xl/(comments|threadedComments)", n) for n in z.namelist()):
             warnings.append("Comments on cells were not read")
-    return Parsed(blocks, warnings)
+    return Parsed(blocks, warnings + pictures.warnings())
+
+
+def _sheet_drawing(data: bytes, path: str, section: str, pictures: Pictures, warnings: list[str]) -> list[Block]:
+    """Text boxes and pictures that lie on top of a sheet."""
+    from defusedxml import ElementTree
+
+    def links(z, source: str) -> dict[str, tuple[str, str, bool]]:
+        folder, _, name = source.rpartition("/")
+        rels = f"{folder}/_rels/{name}.rels"
+        if rels not in z.namelist():
+            return {}
+        return {r.get("Id"): (r.get("Type", ""), posixpath.normpath(posixpath.join("/" + folder, r.get("Target", "")))[1:],
+                              r.get("TargetMode") == "External") for r in ElementTree.fromstring(z.read(rels))}
+
+    def shown(el):  # not the older copy of a shape that has two versions
+        yield el
+        for child in el:
+            if _tag(child) != "Fallback":
+                yield from shown(child)
+    blocks = []
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            for kind, drawing, _ in links(z, path.lstrip("/")).values():
+                if not kind.endswith("/drawing"):
+                    continue
+                targets = links(z, drawing)
+                for el in shown(ElementTree.fromstring(z.read(drawing))):
+                    if _tag(el) == "sp" and (lines := _paragraphs(el)):
+                        blocks.append(Block("\n".join(lines), section=section))
+                    elif _tag(el) == "blip" and (link := targets.get(_attr(el, "embed") or _attr(el, "link"))):
+                        if link[2]:
+                            pictures.missing(section)
+                        elif t := pictures.text(z.read(link[1]), section):
+                            blocks.append(Block(t, section=section))
+    except Exception:  # noqa: BLE001 - the cells are already read
+        warnings.append(f"{section}: text boxes and pictures could not be read")
+    return blocks
 
 
 def _unsaved_formulas(data: bytes, path: str) -> dict[tuple[int, int], str]:
