@@ -552,8 +552,7 @@
    "T22"
   ],
   "inputs": [
-   "app/interfaces.py",
-   "app/storage/sqlite.py"
+   "app/interfaces.py"
   ],
   "outputs": [
    "app/storage/conversations.py"
@@ -577,8 +576,7 @@
    "T22"
   ],
   "inputs": [
-   "app/interfaces.py",
-   "app/storage/sqlite.py"
+   "app/interfaces.py"
   ],
   "outputs": [
    "app/storage/cache.py"

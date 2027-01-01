@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS documents(
   size INTEGER NOT NULL, file_hash TEXT NOT NULL, pending_hash TEXT, pending_name TEXT, text TEXT NOT NULL DEFAULT '',
   status TEXT NOT NULL, error TEXT, warnings TEXT NOT NULL DEFAULT '[]', version INTEGER NOT NULL DEFAULT 1,
   parser_version TEXT, embedding TEXT, chunk_count INTEGER NOT NULL DEFAULT 0,
-  created REAL NOT NULL, updated REAL NOT NULL, UNIQUE(owner, file_hash));
+  created REAL NOT NULL, updated REAL NOT NULL, replaced_at INTEGER NOT NULL DEFAULT 0, UNIQUE(owner, file_hash));
 CREATE TABLE IF NOT EXISTS chunks(
   id INTEGER PRIMARY KEY AUTOINCREMENT, document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
   owner TEXT NOT NULL, idx INTEGER NOT NULL, text TEXT NOT NULL, context TEXT NOT NULL, section TEXT NOT NULL,
@@ -35,12 +35,30 @@ CREATE INDEX IF NOT EXISTS chunks_document ON chunks(document_id);
 CREATE TABLE IF NOT EXISTS vector_tables(signature TEXT PRIMARY KEY, name TEXT NOT NULL, dimensions INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS keyword_tables(owner TEXT PRIMARY KEY, name TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS audit(at REAL NOT NULL, owner TEXT NOT NULL, action TEXT NOT NULL, target TEXT, detail TEXT);
+CREATE TABLE IF NOT EXISTS library(owner TEXT PRIMARY KEY, version INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS conversations(
+  n INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, owner TEXT NOT NULL, title TEXT NOT NULL,
+  created REAL NOT NULL, updated REAL NOT NULL);
+CREATE INDEX IF NOT EXISTS conversations_owner ON conversations(owner);
+CREATE TABLE IF NOT EXISTS turns(
+  n INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE,
+  conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE, owner TEXT NOT NULL,
+  question TEXT NOT NULL, standalone TEXT NOT NULL, response TEXT, cited TEXT NOT NULL, removed TEXT, created REAL NOT NULL);
+CREATE INDEX IF NOT EXISTS turns_conversation ON turns(conversation_id);
+CREATE TABLE IF NOT EXISTS turn_documents(
+  document_id TEXT NOT NULL, turn INTEGER NOT NULL REFERENCES turns(n) ON DELETE CASCADE,
+  PRIMARY KEY(document_id, turn)) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS turn_documents_turn ON turn_documents(turn);
+CREATE TABLE IF NOT EXISTS cached_answers(
+  n INTEGER PRIMARY KEY, owner TEXT NOT NULL, key TEXT NOT NULL, version INTEGER NOT NULL, created REAL NOT NULL,
+  response TEXT NOT NULL, UNIQUE(owner, key));
 """
 # One table per owner: word rarity counted over everyone's text would reveal other users' words through the scores.
 # M* keeps vowel signs inside words; without it Hindi and similar scripts break into fragments.
 KEYWORDS = """CREATE VIRTUAL TABLE {} USING fts5(words, tokenize="porter unicode61 categories 'L* N* Co M*'")"""
 ADDED = {"chunks": {"parent_start": "INTEGER", "parent_end": "INTEGER", "parent_page_start": "INTEGER",
-                    "parent_page_end": "INTEGER", "parent_hash": "TEXT"}}  # columns newer than the first release
+                    "parent_page_end": "INTEGER", "parent_hash": "TEXT"},
+         "documents": {"replaced_at": "INTEGER NOT NULL DEFAULT 0"}}  # columns newer than the first release
 PUBLIC = ("id", "filename", "file_type", "size", "status", "error", "warnings", "version", "embedding",
           "chunk_count", "created", "updated", "file_hash", "parser_version")
 STOPWORDS = set("a an and are as at be by do does did for from has have how i in is it of on or that the their "
@@ -203,6 +221,7 @@ class Store:
                        (text, json.dumps(warnings), parser_version, signature if vectors else None, len(chunks),
                         time.time(), name, Path(name).suffix.lower(), size, new or doc["file_hash"], bool(new),
                         document_id))
+            self._changed(db, doc["owner"], document_id, "replaced" if new else None)
         if new:
             self.file_path(document_id, doc["file_hash"]).unlink(missing_ok=True)
         return True
@@ -222,9 +241,30 @@ class Store:
                 return False
             self._clear(db, document_id)
             db.execute("DELETE FROM documents WHERE id=?", (document_id,))
+            self._changed(db, owner, document_id, "deleted")
         for path in self.files.glob(f"{document_id}-*"):
             path.unlink(missing_ok=True)
         return True
+
+    # ---------- what was built on the documents ----------
+    @staticmethod
+    def library_version(db, owner: str) -> int:
+        row = db.execute("SELECT version FROM library WHERE owner=?", (owner,)).fetchone()
+        return row["version"] if row else 0
+
+    @staticmethod
+    def raise_library_version(db, owner: str):
+        """Cached answers of the old version can never be served, so they go too."""
+        db.execute("INSERT INTO library VALUES(?,1) ON CONFLICT(owner) DO UPDATE SET version=version+1", (owner,))
+        db.execute("DELETE FROM cached_answers WHERE owner=?", (owner,))
+
+    def _changed(self, db, owner: str, document_id: str, removed: str | None):
+        """Call inside the transaction that changes a document. removed says why its old text must be forgotten."""
+        self.raise_library_version(db, owner)
+        if removed:
+            db.execute("UPDATE documents SET replaced_at=? WHERE id=?", (self.library_version(db, owner), document_id))
+            db.execute("UPDATE turns SET response=NULL,removed=? WHERE owner=? AND response IS NOT NULL AND n IN"
+                       " (SELECT turn FROM turn_documents WHERE document_id=?)", (removed, owner, document_id))
 
     def _clear(self, db, document_id: str):
         mine = "(SELECT id FROM chunks WHERE document_id=?)"
