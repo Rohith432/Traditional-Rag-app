@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import logging
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import httpx
 
@@ -110,10 +110,12 @@ class OpenAIChat:
         data = self.http.post("/chat/completions", body)
         try:
             choice = data["choices"][0]
-            text = choice["message"].get("content") or ""
+            refusal = choice["message"].get("refusal")
+            text = choice["message"].get("content") or refusal or ""
         except (KeyError, IndexError, TypeError, AttributeError):
             raise ProviderError(f"{self.cfg.provider} returned an unexpected response") from None
-        return _completion(self.cfg, text, choice.get("finish_reason") == "length",
+        reason = "refusal" if refusal or choice.get("finish_reason") == "content_filter" else choice.get("finish_reason")
+        return _completion(self.cfg, text, reason,
                            data.get("usage"), "prompt_tokens", "completion_tokens")
 
 
@@ -129,16 +131,25 @@ class AnthropicChat:
         data = self.http.post("/messages", body,
                               {"x-api-key": self.cfg.api_key, "anthropic-version": "2023-06-01"})
         text = "".join(b.get("text", "") for b in data.get("content") or [] if b.get("type") == "text")
-        return _completion(self.cfg, text, data.get("stop_reason") == "max_tokens",
+        return _completion(self.cfg, text, data.get("stop_reason"),
                            data.get("usage"), "input_tokens", "output_tokens")
 
 
-def _completion(cfg, text, truncated, usage, in_key, out_key) -> Completion:
+FINISH = {"stop": "stop", "end_turn": "stop", "stop_sequence": "stop", None: "stop", "length": "length",
+          "max_tokens": "length", "model_context_window_exceeded": "length", "model_length": "length", "refusal": "refusal",
+          "eos": "stop", "eos_token": "stop"}  # some self-hosted servers
+
+
+def _completion(cfg, text, reason, usage, in_key, out_key) -> Completion:
+    finish = FINISH.get(reason, "other")
+    truncated = finish == "length"
+    if not text.strip() and finish == "refusal":
+        text = "The model declined to answer this question."
     if not text.strip():
         hint = "; raise LLM_MAX_TOKENS" if truncated else ""
         raise ProviderError(f"{cfg.provider} returned an empty answer{hint}")
     usage = usage or {}
-    return Completion(text.strip(), usage.get(in_key), usage.get(out_key), truncated)
+    return Completion(text.strip(), usage.get(in_key), usage.get(out_key), truncated, finish)
 
 
 class CloudEmbedder:
@@ -195,6 +206,16 @@ class CloudReranker:
             return [scores[i] for i in range(len(texts))]
         except (KeyError, TypeError, ValueError):
             raise ProviderError(f"{self.cfg.provider} returned unexpected rerank results") from None
+
+
+def make_rewriter(s) -> LLM | None:
+    """The model that completes follow-ups. It gets one short try: the question as typed is a fair fallback."""
+    cfg = s.rewrite or s.llm
+    if cfg is None or s.followups != "auto":
+        return None
+    cfg = replace(cfg, options=(*(o for o in cfg.options if o[0] != "max_tokens"), ("max_tokens", cfg.option("max_tokens", "1000")
+                                                                               if s.rewrite else "1000")))
+    return make_llm(cfg, client=httpx.Client(timeout=httpx.Timeout(4, connect=2)), attempts=1)
 
 
 def make_llm(cfg: ModelConfig | None, **http) -> LLM | None:

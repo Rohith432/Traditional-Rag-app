@@ -1,5 +1,6 @@
 """Browser check of the whole flow with fake models. Run: python -m tests.e2e_ui [chromium path] [screenshot folder]"""
 import io
+import json
 import sys
 import tempfile
 import threading
@@ -13,6 +14,7 @@ from reportlab.pdfgen import canvas
 
 from app.api.main import create_app
 from app.config import Settings
+from app.interfaces import Completion
 from tests.conftest import ALICE, FakeEmbedder, FakeLLM
 
 PORT = 8765
@@ -31,6 +33,40 @@ class SlowEmbedder(FakeEmbedder):
         if kind == "document":
             self.go.wait(20)
         return super().embed(texts, kind)
+
+
+HOSTILE = "<img src=x onerror=alert(1)>"
+LIST_AND_TABLE = f"""## Leave {HOSTILE}
+Full-time staff get **24 days** of annual leave [1].
+
+1. Ask your manager [1]
+   - Give the dates [1]
+2. Wait for a reply [1]
+
+| Kind | Days | Carry over | Certificate |
+|---|---|---|---|
+| Annual leave | 24 [1] | Up to 5 days | Not needed |
+| Sick leave {HOSTILE} | 12 [2] | None | After 3 days |
+
+MISSING: how to apply for unpaid leave
+CONFLICT: [1] [2]"""
+
+
+STEPS = "1. Write it down [1]\n3. Send it [1]\n   - By post [1]\n   7. Keep the receipt [1]"
+ARABIC = "ما هي مدة الإجازة السنوية؟"
+SCRIPT = {"Compare annual": LIST_AND_TABLE, "How many days of sick leave": "Employees get 12 days of paid sick leave [1].",
+          "numbered steps": STEPS, ARABIC: "مدة الإجازة ثلاثون يوما [1].\n\n- تطلب من المدير [1]"}
+
+
+class ScriptedLLM(FakeLLM):
+    """Completes follow-ups, and answers some questions from a script."""
+
+    def complete(self, system, user):
+        if system.startswith("You complete follow-up questions"):
+            return Completion(json.dumps({"topic_changed": False, "standalone": "How many days of sick leave?"}), 10, 10)
+        done = super().complete(system, user)
+        asked = user[-600:]  # after the sources
+        return next((Completion(text, 100, 10) for words, text in SCRIPT.items() if words in asked), done)
 
 
 def pdf() -> bytes:
@@ -153,7 +189,12 @@ def check_failures(page, llm, snap):
     page.locator("#send").click()
     expect(page.get_by_role("alert").filter(has_text="could not be reached")).to_be_visible()
     page.unroute("**/api/ask")
+    failed = page.locator("#failed article")
+    expect(failed).to_have_count(1)  # the same question again replaces its first failure
     box.fill("")
+    failed.get_by_role("button", name="Dismiss").click()
+    expect(failed).to_have_count(0)
+    expect(box).to_be_focused()
 
 
 def ask_by_keyboard(page, snap):
@@ -170,7 +211,9 @@ def ask_by_keyboard(page, snap):
     expect(page.get_by_label("Question", exact=True)).to_be_focused()
     page.keyboard.type("How many days of annual leave?")
     page.keyboard.press("Enter")
-    expect(page.get_by_text("Citations checked")).to_be_visible()
+    how = page.locator(".how").last
+    expect(how.locator("> summary")).to_be_visible()
+    assert not how.evaluate("e => e.open"), "the steps are open before anyone asked for them"
     expect(page.locator("#announce")).to_contain_text("Answer: You get 24 days")
     cite = page.get_by_role("button", name="Show source 1")
     for _ in range(60):
@@ -181,11 +224,21 @@ def ask_by_keyboard(page, snap):
     outline = cite.evaluate("e => getComputedStyle(e).outlineStyle")
     assert outline != "none", "focus is not visible on a citation"
     page.keyboard.press("Enter")
-    source = page.locator("article").last.locator("details[data-source='1']")
-    expect(source.locator(".passage")).to_contain_text("24 days")
-    expect(source.locator("summary")).to_be_focused()
+    passage = page.locator("article").last.get_by_role("group", name="Passage of source 1")
+    expect(passage).to_contain_text("24 days")
+    expect(cite).to_have_attribute("aria-expanded", "true")
+    expect(cite).to_be_focused()
+    snap("passage")
+    page.keyboard.press("Enter")
+    expect(passage).to_have_count(0)
+    source = page.locator("article").last.locator("[data-source='1']").first
+    source.locator("summary").focus()
+    page.keyboard.press("Enter")
     expect(source.locator("dl")).to_contain_text("Section")
     expect(source.locator("dl")).to_contain_text("handbook.md")
+    how.locator("> summary").focus()
+    page.keyboard.press("Enter")
+    expect(page.get_by_text("Citations checked")).to_be_visible()
     assert page.locator("article img").count() == 0, "model output was rendered as HTML"
     snap("answer")
     page.locator(".how").last.scroll_into_view_if_needed()
@@ -223,11 +276,326 @@ def search(page, llm, snap):
     assert len(llm.calls) == calls, "search called the model"
 
 
+def send(page, question):
+    page.locator("#question").fill(question)
+    page.locator("#send").click()
+    answer = page.locator("article").last
+    expect(answer.locator("h2")).to_have_text(question)
+    expect(answer.get_by_role("button", name="Copy text")).to_be_visible()
+    return answer
+
+
+def check_targets(page, where):
+    small = page.evaluate("""[...document.querySelectorAll('button, summary, select')].filter(e => e.checkVisibility())
+        .map(e => [e.textContent, e.getBoundingClientRect()]).filter(([, r]) => r.width < 24 || r.height < 24).map(([t]) => t)""")
+    assert not small, f"{where} has targets under 24 px: {small}"
+
+
+def check_headings(page):
+    levels = page.evaluate("[...document.querySelectorAll('h1,h2,h3,h4')].filter(e => e.checkVisibility()).map(e => +e.tagName[1])")
+    assert levels[0] == 1 and all(b <= a + 1 for a, b in zip(levels, levels[1:])), levels
+
+
+def new_conversation(page):
+    page.get_by_role("button", name="New conversation").click()
+    expect(page.locator("article")).to_have_count(0)
+    expect(page.locator("#question")).to_be_focused()
+
+
+def conversations(page, llm, snap):
+    """Follow-ups, saved answers, reopening after a reload, and renaming. Runs on a phone-sized screen."""
+    page.get_by_role("radio", name="Ask").check()
+    page.get_by_label("Show steps").uncheck()
+    page.get_by_label("File type").select_option("")
+    new_conversation(page)
+    first = send(page, f"How many days of annual leave? {HOSTILE}")
+    expect(first.get_by_role("button", name="Ask again")).to_have_count(0)
+
+    # A follow-up in the same conversation keeps the document choice.
+    page.get_by_role("combobox", name="Document", exact=True).select_option(label="handbook.md")
+    with page.expect_request("**/api/ask") as sent:
+        second = send(page, "And sick leave?")
+    body = sent.value.post_data_json
+    assert body["conversation_id"] not in (None, "new") and len(body["document_ids"]) == 1, body
+    expect(second.get_by_text("Understood as: How many days of sick leave")).to_be_visible()
+    expect(page.locator("article")).to_have_count(2)
+    snap("follow-up")
+    page.get_by_role("combobox", name="Document", exact=True).select_option("")
+
+    # A list, a table, a part that is missing and a disagreement.
+    new_conversation(page)
+    answer = send(page, "Compare annual and sick leave")
+    expect(answer.locator(".answer ol > li")).to_have_count(2)
+    expect(answer.locator(".answer ol ul > li")).to_have_count(1)
+    expect(answer.locator("thead th[scope=col]")).to_have_text(["Kind", "Days", "Carry over", "Certificate"])
+    expect(answer.locator("tbody tr")).to_have_count(2)
+    expect(answer.locator("h3")).to_have_text([f"Leave {HOSTILE}", "Where the documents disagree", "What the documents do not say", "Sources"])
+    box = answer.locator(".scroller")
+    assert box.evaluate("e => e.scrollWidth > e.clientWidth"), "the table should scroll in its own box"
+    answer.locator("td .cite").first.click()
+    expect(answer.locator(".scroller + .quote")).to_contain_text("24 days")
+    check_width(page, "A table")
+    check_targets(page, "An answer")
+    check_headings(page)
+    snap("list")
+    box.scroll_into_view_if_needed()
+    snap("table")
+    answer.locator("h3", has_text="disagree").scroll_into_view_if_needed()
+    page.mouse.wheel(0, 500)
+    page.wait_for_timeout(200)
+    snap("after-table")
+
+    answer.get_by_role("button", name="Copy text").click()
+    expect(page.locator("#announce")).to_have_text("Copied")
+    assert "Sources:" in page.evaluate("navigator.clipboard.readText()")
+    answer.get_by_role("button", name="Copy JSON").click()
+    page.wait_for_function("navigator.clipboard.readText().then(t => t.startsWith('{'))")
+    copied = json.loads(page.evaluate("navigator.clipboard.readText()"))
+    assert copied["citations"] == [1, 2] and "debug" not in copied
+
+    # The same first question again comes from the saved answers, until a new answer is asked for.
+    new_conversation(page)
+    send(page, "How many days of sick leave?")
+    new_conversation(page)
+    calls = len(llm.calls)
+    cached = send(page, "How many days of sick leave?")
+    expect(cached.get_by_text("earlier identical question")).to_be_visible()
+    assert len(llm.calls) == calls, "the model was called for a saved answer"
+    snap("cached")
+    with page.expect_request("**/api/ask") as sent:
+        cached.get_by_role("button", name="Ask again").click()
+    assert sent.value.post_data_json["use_cache"] is False
+    expect(page.locator("article")).to_have_count(2)
+    expect(page.locator("article").last.get_by_role("button", name="Copy text")).to_be_visible()
+    expect(page.locator("article").last.get_by_text("earlier identical question")).to_have_count(0)
+
+    # The open conversation is still there after a reload.
+    page.reload()
+    expect(page.locator("article")).to_have_count(2)
+    page.locator("#tab-saved").click()
+    expect(page.locator("#ask")).to_be_hidden()
+    rows = page.locator("#talks li")
+    expect(rows.first).to_contain_text("How many days of sick leave?")
+    expect(rows.first.locator("[aria-current]")).to_have_count(1)
+    check_width(page, "Conversations")
+    check_targets(page, "Conversations")
+    snap("conversations")
+
+    # Open, rename and delete with the keyboard.
+    old = rows.filter(has_text=HOSTILE).first
+    old.locator(".title").focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("article")).to_have_count(2)
+    expect(page.locator("article h2").last).to_be_focused()
+    expect(page.locator("article").last).to_contain_text("Understood as")
+    send(page, "And sick leave?")
+    expect(page.locator("article")).to_have_count(3)
+    page.locator("#tab-saved").click()
+    expect(rows.first).to_contain_text(HOSTILE)  # the latest activity comes first
+    rows.first.get_by_role("button", name="Rename").focus()
+    page.keyboard.press("Enter")
+    page.keyboard.press("Escape")
+    expect(rows.first.get_by_role("button", name="Rename")).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(page.get_by_label("Name", exact=True)).to_be_focused()
+    page.keyboard.type(f"Leave {HOSTILE}")
+    snap("rename")
+    page.keyboard.press("Enter")
+    expect(rows.first.locator(".title")).to_have_text(f"Leave {HOSTILE}")
+    expect(rows.first.get_by_role("button", name="Rename")).to_be_focused()
+    count = rows.count()
+    page.keyboard.press("Tab")
+    page.keyboard.press("Enter")
+    expect(page.locator("#confirm-text")).to_contain_text(f"Leave {HOSTILE}")
+    page.keyboard.press("Escape")
+    expect(rows).to_have_count(count)
+    rows.first.get_by_role("button", name="Delete").click()
+    page.locator("dialog").get_by_role("button", name="Delete").click()
+    expect(rows).to_have_count(count - 1)
+    expect(page.locator("#saved-note")).to_be_focused()
+    page.locator("#tab-ask").click()
+    expect(page.locator("article")).to_have_count(0)  # the open one was deleted
+    assert page.locator("article img, #talks img, dialog img").count() == 0, "text was rendered as HTML"
+
+    # An answer that arrives after another conversation was started stays in its own.
+    held = []
+    page.route("**/api/ask", held.append)
+    page.locator("#question").fill("What is the notice period?")
+    page.locator("#send").click()
+    page.get_by_role("button", name="New conversation").click()
+    expect(page.locator("#announce")).to_have_text("New conversation")
+    with page.expect_response("**/api/conversations"):
+        held[0].continue_()
+    expect(page.locator("article")).to_have_count(0)
+    expect(page.locator("#announce")).to_have_text("New conversation")
+    page.unroute("**/api/ask")
+    page.locator("#tab-saved").click()
+    expect(rows.first).to_contain_text("What is the notice period?")
+    rows.filter(has_text="Compare annual").locator(".title").click()
+    expect(page.locator("article table")).to_have_count(1)
+
+
+def removed_answers(page, snap):
+    """Runs after the handbook was deleted."""
+    gone = page.get_by_text("This answer was removed because a document it used was deleted.")
+    page.locator("#tab-ask").click()
+    expect(gone).to_be_visible()
+    page.reload()
+    expect(page.locator("article h2")).to_have_text("Compare annual and sick leave")
+    expect(gone).to_be_visible()
+    expect(page.locator("article table")).to_have_count(0)
+    snap("removed")
+    page.locator("#tab-saved").click()
+    page.get_by_role("button", name="Delete all").click()
+    page.locator("dialog").get_by_role("button", name="Delete all").click()
+    expect(page.locator("#talks li")).to_have_count(0)
+    expect(page.locator("#saved-empty")).to_be_visible()
+    snap("no-conversations")
+
+
+def add_text(page, name, text):
+    page.locator("#tab-docs").click()
+    upload(page, name, text.encode())
+    expect(item(page, name)).to_contain_text("Ready", timeout=10000)
+
+
+def delete_document(page, name):
+    page.locator("#tab-docs").click()
+    item(page, name).get_by_role("button", name="Delete").click()
+    page.locator("dialog").get_by_role("button", name="Delete").click()
+    expect(item(page, name)).to_have_count(0)
+
+
+def asked_again(page):
+    """What the last Ask again button sends."""
+    with page.expect_request("**/api/ask") as sent:
+        page.locator("article").last.get_by_role("button", name="Ask again").click()
+    return sent.value.post_data_json
+
+
+def failures_after_leaving(page, snap):
+    """R19: a question that fails is kept, whatever is open by then."""
+    add_text(page, "leave.md", "# Leave\nEmployees receive 12 days of paid sick leave a year.")
+    page.locator("#tab-ask").click()
+    send(page, "What is the leave policy?")
+    mine = page.evaluate("sessionStorage.getItem('conversation')")
+    held, failed, box = [], page.locator("#failed article"), page.locator("#question")
+    page.route("**/api/ask", held.append)
+    box.fill("And sick leave?")
+    page.locator("#send").click()
+    page.get_by_role("button", name="New conversation").click()
+    box.fill("A draft")
+    page.wait_for_timeout(100)
+    held.pop().abort()
+    expect(failed.locator("h2")).to_have_text("And sick leave?")
+    expect(failed.get_by_role("alert")).to_contain_text("could not be reached")
+    expect(box).to_have_value("A draft")
+    check_width(page, "A failed question")
+    snap("failed")
+    page.get_by_role("button", name="New conversation").click()
+    expect(failed).to_have_count(1)
+
+    # It fails again while the documents are shown, and that view says so.
+    failed.get_by_role("button", name="Try again").click()
+    expect(failed).to_have_count(0)
+    page.locator("#tab-docs").click()
+    held.pop().abort()
+    expect(page.locator("#upload-note")).to_contain_text('"And sick leave?" failed')
+    page.unroute("**/api/ask")
+    page.locator("#tab-ask").click()
+    page.get_by_role("button", name="New conversation").click()
+    with page.expect_request("**/api/ask") as sent:
+        failed.get_by_role("button", name="Try again").click()
+    assert sent.value.post_data_json["conversation_id"] == mine, "the follow-up left its conversation"
+    expect(page.locator("#thread article")).to_have_count(2)
+    expect(page.locator("#thread article").last).to_contain_text("Understood as")
+    expect(box).to_have_value("A draft")
+    expect(failed).to_have_count(0)
+    box.fill("")
+
+
+def removed_follow_up(page, snap):
+    """R20: asking a removed follow-up again sends the question as the server completed it."""
+    def stored():
+        return page.evaluate("""async () => (await (await fetch('api/conversations/' + sessionStorage.getItem('conversation'),
+            { headers: { Authorization: 'Bearer ' + sessionStorage.getItem('key') } })).json()).turns.map(t => t.standalone)""")
+    assert stored()[1] != "And sick leave?", "the follow-up was not completed"
+    delete_document(page, "leave.md")
+    page.locator("#tab-ask").click()
+    expect(page.get_by_text("a document it used was deleted")).to_have_count(2)
+    expected = stored()[1]
+    assert asked_again(page)["question"] == expected
+    expect(page.locator("article")).to_have_count(3)
+    expect(page.locator("article").last.locator("h2")).to_have_text(expected)
+
+    # A saved answer that this version cannot read.
+    def unreadable(route):
+        body = route.fetch().json()
+        body["turns"][-1] |= {"human": None, "machine": None, "removed": "unreadable", "standalone": "What is the full question?"}
+        route.fulfill(json=body)
+    page.route("**/api/conversations/*", unreadable)
+    page.reload()
+    expect(page.locator("article").last).to_contain_text("This saved answer can no longer be shown.")
+    snap("unreadable")
+    assert asked_again(page)["question"] == "What is the full question?"
+    page.unroute("**/api/conversations/*")
+
+
+def deleted_while_writing(page):
+    """R19: the answer is complete, but its document is deleted before it reaches the page."""
+    add_text(page, "secret.md", "# Secret\nThe Kestrel project ends in May.")
+    page.locator("#tab-ask").click()
+    page.get_by_role("button", name="New conversation").click()
+    held = []
+    page.route("**/api/ask", lambda r: held.append((r, r.fetch())))
+    page.locator("#question").fill("When does the Kestrel project end?")
+    page.locator("#send").click()
+    delete_document(page, "secret.md")
+    page.locator("#tab-ask").click()
+    route, response = held.pop()
+    assert "project ends in May" in response.text()
+    route.fulfill(response=response)
+    expect(page.locator("article").last).to_contain_text("a document it used was deleted")
+    assert "ends in May" not in page.content(), "the deleted text is on the page"
+    page.unroute("**/api/ask")
+
+
+def steps_and_direction(page, snap):
+    """Steps keep their written numbers, and Arabic is laid out from the right (R25)."""
+    add_text(page, "ar.md", "مدة الإجازة السنوية ثلاثون يوما. تطلب الإجازة من المدير.")
+    page.locator("#tab-ask").click()
+    page.get_by_role("button", name="New conversation").click()
+    page.get_by_role("combobox", name="Document", exact=True).select_option(label="ar.md")
+    answer = send(page, "Show the numbered steps")
+    values = "e => [...e.children].map(li => li.value)"
+    assert answer.locator(".answer > ol").evaluate(values) == [1, 3]
+    expect(answer.locator(".answer > ol > li > ul > li")).to_have_text(["By post 1"])
+    assert answer.locator(".answer > ol > li > ol").evaluate(values) == [7]
+    snap("written-numbers")
+
+    def rtl(locator):
+        assert locator.evaluate("e => getComputedStyle(e).direction") == "rtl", f"{locator} runs left to right"
+    page.locator("#question").fill(ARABIC)
+    rtl(page.locator("#question"))
+    page.get_by_role("button", name="New conversation").click()
+    answer = send(page, ARABIC)
+    for part in ("h2", ".answer > p", ".answer > ul", ".answer li"):
+        rtl(answer.locator(part).first)
+    answer.locator(".cite").first.click()
+    rtl(answer.locator(".quote .passage"))
+    rtl(answer.locator("[data-source='1'] .passage").first)
+    check_width(page, "An Arabic answer")
+    snap("arabic")
+    page.locator("#tab-saved").click()
+    rtl(page.locator("#talks .title").first)
+    snap("arabic-list")
+
+
 def main(chromium=None, shots=None):
-    llm, embedder = FakeLLM(), SlowEmbedder()
+    llm, embedder = ScriptedLLM(), SlowEmbedder()
     llm.reply = "You get 24 days of annual leave [1]. <img src=x onerror=alert(1)>"
     with tempfile.TemporaryDirectory() as folder:
-        app = create_app(Settings(users={ALICE: "alice"}, data_dir=Path(folder)), llm=llm, embedder=embedder)
+        app = create_app(Settings(users={ALICE: "alice"}, data_dir=Path(folder), requests_per_minute=1000), llm=llm, embedder=embedder)
         server = uvicorn.Server(uvicorn.Config(app, port=PORT, log_level="warning"))
         thread = threading.Thread(target=server.run, daemon=True)
         thread.start()
@@ -236,6 +604,7 @@ def main(chromium=None, shots=None):
         with sync_playwright() as p:
             browser = p.chromium.launch(executable_path=chromium, args=["--no-sandbox", "--headless=new"])
             page = browser.new_page(viewport={"width": 375, "height": 760})
+            page.context.grant_permissions(["clipboard-read", "clipboard-write"])
             page.add_init_script("Object.defineProperty(navigator, 'pdfViewerEnabled', { value: true })")
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)))
@@ -257,6 +626,16 @@ def main(chromium=None, shots=None):
             page.emulate_media(color_scheme="dark")
             snap("search-wide-dark")
             check_width(page, "Search results")
+            page.set_viewport_size({"width": 375, "height": 760})
+            conversations(page, llm, snap)
+            page.set_viewport_size({"width": 1280, "height": 800})
+            expect(page.locator("#saved")).to_be_visible()
+            expect(page.locator("#tab-saved")).to_be_hidden()
+            check_width(page, "Conversations beside an answer")
+            snap("conversations-wide-dark")
+            page.emulate_media(color_scheme="light")
+            snap("conversations-wide")
+            page.emulate_media(color_scheme="dark")
             page.locator("#tab-docs").click()
             snap("documents-wide-dark")
             page.emulate_media(color_scheme="light")
@@ -270,7 +649,14 @@ def main(chromium=None, shots=None):
             expect(page.locator("#list li")).to_have_count(count - 1)
             expect(page.locator("#upload-note")).to_be_focused()
 
+            removed_answers(page, snap)
+            failures_after_leaving(page, snap)
+            removed_follow_up(page, snap)
+            deleted_while_writing(page)
+            steps_and_direction(page, snap)
+
             # Without an answer model only search is offered.
+            page.get_by_role("button", name="New conversation").first.click()  # or the last one is opened again
             page.route("**/api/config", lambda r: r.fulfill(json=r.fetch().json() | {"llm": None}))
             page.reload()
             expect(page.locator("#empty")).to_contain_text("No answer model is set up")

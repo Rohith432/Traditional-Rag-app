@@ -18,14 +18,30 @@ END = re.compile(r"(?:[.!?\u0964]+[\"'”’)*_]*(?P<after>(?:\s*\[\d{1,3}\])*)(
 ABBREVIATION = re.compile(r"(?:\b(?i:e\.g|i\.e|cf|vs|dr|mrs?|ms|prof|st|inc|ltd|approx|ca|fig|sec|art|pp?|max|min)|\b[A-Z])$")
 NUMBER_SIGN = re.compile(r"\bn[or]$", re.I)  # "No. 5"
 ITEM = re.compile(r"\s*(?:[-*•]|[*_]*\d{1,3}[.)][*_]*)\s+")
+BULLET = re.compile(r"[-*•]\s+")
 LIST_NUMBER = re.compile(r"[\s*_>-]*(\d{1,3})[.)][*_]*[ \t]+(?=[^\s\[])")
 HEADING = re.compile(r"#+\s|(?:\*\*|__)[^*_]+(?:\*\*|__)$")
-# The model is told to say what is missing and where sources disagree; that has no source to cite.
+# The model is told to say what is missing and where sources disagree; that has no source to cite. A rule such as
+# "No information may be shared" does need one, so only these forms count.
 SOURCES = r"(?:sources?|documents?|passages?|excerpts?|files?)"
+NOT = r"(?: not|n['’]t)"
+TELLS = (r"(?:say|state|mention|specify|give|contain|provide|include|cover|describe|explain|list|show|name|"
+         r"indicate|answer|address|define)")
+TOLD = (r"(?:stated|specified|mentioned|given|contained|provided|included|covered|described|explained|listed|shown|named|"
+        r"defined|found|find|say|information|details?|mention|answer)")
 ABOUT_SOURCES = re.compile(
-    rf"\b{SOURCES} (?:\w+ )?(?:(?:do|does|did|is|are) ?(?:not|n['’]t)|(?:say|contain|give|provide|mention)s? (?:no|nothing)|"
-    rf"only|disagree|conflict|differ)\b|\b(?:not|no|nothing|neither)\b.{{0,60}}\b(?:in|by|from) (?:\w+ ){{0,2}}{SOURCES}\b"
-    r"|\bno (?:information|details?|mention)\b|\bnot (?:stated?|specif\w+|mention\w*|say|find|found)\b", re.I)
+    rf"\b{SOURCES} (?:\w+ )?(?:(?:do|does|did){NOT} (?:\w+ )?(?:{TELLS}|agree)|{TELLS}s? (?:no|nothing|only)|only {TELLS}s?|"
+    rf"(?:is|are){NOT} (?:clear|specific|consistent)|disagree|conflict|differ)\b"
+    rf"|\bnothing (?:in|from) (?:\w+ ){{0,2}}{SOURCES}\b"
+    rf"|\b(?:not?|nothing|neither|cannot|can['’]t)\b(?:(?!\b(?:must|may|shall|should)\b).){{0,60}}"
+    rf"\b{TOLD}\b.{{0,60}}\b(?:in|by) (?:\w+ ){{0,2}}{SOURCES}\b"
+    rf"|\b(?:is|are|was|were){NOT} (?:\w+ )?in (?:\w+ ){{0,2}}{SOURCES}\b"
+    r"|\bthere (?:is|are|was|were) no (?:information|details?|mention)(?= (?:about|on|of|for|regarding)\b|\W*$)"
+    rf"|(?:\b(?:is|are|was|were){NOT}|(?:^|\|) *not) (?:stated|specified|mentioned)(?=\W*$|[.,;]| *\|)", re.I)
+# A polite last line, which states nothing.
+CLOSING = re.compile(
+    r"(?:if you [^.,]{0,60}, )?(?:please )?(?:let me know|feel free to ask|just ask|tell me if|(?:i )?hope (?:this|that|it) helps|"
+    r"(?:i(?:['’]m| am) )?happy to help|av[ií]same|d[ií]game si|espero que)\b[^.!?]{0,100}[.!]?|[^.!?]{1,150}[?？]", re.I)
 
 
 @dataclass
@@ -33,75 +49,111 @@ class Sentence:
     text: str  # without its citations
     cited: set[int]
     block: int
+    start: int = 0  # text[start:end] is the sentence with its citations, without a list marker
+    end: int = 0
     items: int = 0  # length of the list this sentence introduces
+    header: bool = False  # the first row of a table
+
+    @property
+    def frames(self) -> bool:
+        """It announces or names what follows."""
+        return self.header or self.text.startswith("#") or self.text.strip(" *_").endswith(":")
+
+    @property
+    def only_about_sources(self) -> bool:
+        """It says that the sources lack something, and nothing else that can be used."""
+        named = re.search(rf"\b{SOURCES}\b", self.text, re.I)
+        return bool(named and ABOUT_SOURCES.search(self.text)) and not figures(self.text)
+
+    @property
+    def closes(self) -> bool:
+        return bool(CLOSING.fullmatch(self.text)) and not figures(self.text)
 
     @property
     def needs_source(self) -> bool:
         plain = self.text.strip(" *_")
-        if self.cited or plain.endswith((":", "?")) or HEADING.match(self.text) or ABOUT_SOURCES.search(plain):
+        if (self.cited or self.header or self.closes or plain.endswith((":", "?")) or HEADING.match(self.text)
+                or ABOUT_SOURCES.search(plain)):
             return False
         return len(re.findall(r"\w+", plain)) > 3 or len(plain) > 30 or bool(figures(plain))
 
 
 def sentences(text: str) -> list[Sentence]:
-    """A citation after the full stop also covers the uncited sentences before it in the paragraph, and one on a
-    line ending in a colon covers the list below it."""
+    """A citation after the full stop also covers the uncited sentences before it in the paragraph, one on a line
+    ending in a colon covers the list below it, and one in a table covers the rows without their own."""
     out: list[Sentence] = []
-    block, numbering, lead, table = 0, {0}, None, False  # lead: the sentence above a list
-    for line in text.split("\n"):
-        line = line.strip()
+    block, numbering, lead, rows, at = 0, {0}, None, [], 0  # lead: the sentence above a list; at: where the line starts
+    for raw in text.split("\n"):
+        line, here = raw.strip(), at + len(raw) - len(raw.lstrip())
+        at += len(raw) + 1
+        if line.startswith("|"):  # every row counts as one sentence
+            lead = None
+            if re.search(r"\w", line):
+                rows.append(Sentence(CITATION.sub("", line), cited_numbers(line), block, here, here + len(line)))
+                out.append(rows[-1])
+            elif len(rows) == 1 and "-" in line:
+                rows[0].header = True
+            continue
+        _share(rows)
+        rows = []
         if not line:
             block += 1
-            table = False
             continue
         item = bool(ITEM.match(line))
         if (m := LIST_NUMBER.match(line)) and int(m[1]) - 1 in numbering:
             numbering.add(int(m[1]))
-            line = line[m.end():]
+            line, here = line[m.end():], here + m.end()
         if not item:
             lead = None
         elif lead:
             lead.items += 1
-        if line.startswith("|"):  # a table counts as one sentence
-            if not table:
-                out.append(Sentence("", set(), block))
-            out[-1].text += " " + CITATION.sub("", line)
-            out[-1].cited |= _cited(line)
-            table = True
-            continue
-        table = False
-        for piece, after in _split(line):
-            cited, body = _cited(piece), CITATION.sub("", piece).strip()
+        first = len(out)
+        for a, b, after in _split(line):
+            piece = line[a:b]
+            cited, body = cited_numbers(piece), CITATION.sub("", piece).strip()
             alone = not re.search(r"\w", body)
             if not alone:
-                out.append(Sentence(body, cited or (set(lead.cited) if item and lead else set()), block))
+                a += len(piece) - len(piece.lstrip())
+                if a == 0 and (m := BULLET.match(line)):
+                    a = m.end()
+                out.append(Sentence(body, cited or (set(lead.cited) if item and lead else set()), block,
+                                    here + a, here + a + len(line[a:b].rstrip())))
+            elif cited and len(out) > first:
+                out[-1].end = here + a + len(piece.rstrip())
             if cited and (after or alone) and out:
-                here = out[-1].block
+                paragraph = out[-1].block
                 for s in reversed(out if alone else out[:-1]):
-                    if s.cited or s.block != here:
+                    if s.cited or s.block != paragraph:
                         break
                     s.cited |= cited
         if out and out[-1].text.strip(" *_").endswith(":"):
             lead = out[-1]
+    _share(rows)
     return out
 
 
-def _cited(text: str) -> set[int]:
+def _share(rows: list[Sentence]):
+    cited = set().union(*(r.cited for r in rows))
+    for r in rows:
+        r.cited = r.cited or set(cited)
+
+
+def cited_numbers(text: str) -> set[int]:
     return {int(n) for m in CITATION.finditer(text) for n in re.findall(r"\d+", m[1])}
 
 
 def _split(line: str):
-    """Yield each sentence, and whether its citations follow its full stop."""
+    """Yield the start and end of each sentence, and whether its citations follow its full stop."""
     start = 0
     for m in END.finditer(line):
         before, rest = line[start:m.start()], line[m.end():].lstrip()
         if m[0].startswith(".") and not m["after"] and rest and (
                 rest[0].islower() or ABBREVIATION.search(before) or NUMBER_SIGN.search(before) and rest[0].isdigit()):
             continue
-        yield line[start:m.end()], "[" in m[0]
+        yield start, m.end(), "[" in m[0]
         start = m.end()
     if line[start:].strip():
-        yield line[start:], False
+        yield start, len(line), False
 
 
 # ---------- figures ----------

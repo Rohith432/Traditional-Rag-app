@@ -16,6 +16,28 @@ no price, so **cost and cache rate are unknown**. The main session's own use is 
 
 The Retrieval and Security agents were resumed to fix what the review found. Their further use was not reported to us.
 
+## Agents used for conversations, prompts, caching and schemas
+
+| Agent | Tokens, measured | Time |
+|---|---|---|
+| Research: follow-ups | 101,605 | 3.6 min |
+| Research: intent | 113,795 | 4.1 min |
+| Research: prompts | 110,674 | 4.1 min |
+| Research: caching | 136,232 | 3.8 min |
+| Research: schemas | 122,087 | 3.6 min |
+| Report | 151,019 | 2.9 min |
+| Storage and cache | 102,822 | 4.8 min |
+| Questions and intent | 161,676 | 11.0 min |
+| Prompt and checks | 155,213 | 8.8 min |
+| Interface | 154,453 | 8.4 min |
+| Second review | 204,678 | 10.0 min |
+
+The four builders were resumed to fix what the review found. The session then reported 157,406 to 246,612 tokens for each; it does not say whether
+that includes their first round.
+
+The five researchers worked at once, and storage was built while they read. Builders were given only the conclusions of the notes that
+concerned them.
+
 ## Context trial
 
 One task, a small file parser, given to three agents at once with the same instructions and 10 hidden tests. Only the context differed.

@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from app.chunking.chunkers import chunk_blocks
 from app.config import Settings
 from app.ingestion import parsers, sandbox
+from app.ingestion.dates import document_date
 from app.interfaces import Embedder, ProviderError
 from app.storage.sqlite import Store, sha
 
@@ -54,4 +55,5 @@ class Ingestor:
             new = {h: t for h, t in new.items() if h not in known}
             known.update(zip(new, self.embedder.embed(list(new.values()), "document")))
             vectors = [known[sha(c.search_text)] for c in chunks]
-        self.store.publish(doc["id"], text, chunks, parsed.warnings, parsers.VERSION, signature, vectors)
+        self.store.publish(doc["id"], text, chunks, parsed.warnings, parsers.VERSION, signature, vectors,
+                           document_date(text, name))

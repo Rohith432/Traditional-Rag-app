@@ -10,6 +10,7 @@ import sqlite3
 import time
 import unicodedata
 import uuid
+from collections.abc import Callable
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -24,7 +25,8 @@ CREATE TABLE IF NOT EXISTS documents(
   size INTEGER NOT NULL, file_hash TEXT NOT NULL, pending_hash TEXT, pending_name TEXT, text TEXT NOT NULL DEFAULT '',
   status TEXT NOT NULL, error TEXT, warnings TEXT NOT NULL DEFAULT '[]', version INTEGER NOT NULL DEFAULT 1,
   parser_version TEXT, embedding TEXT, chunk_count INTEGER NOT NULL DEFAULT 0,
-  created REAL NOT NULL, updated REAL NOT NULL, UNIQUE(owner, file_hash));
+  created REAL NOT NULL, updated REAL NOT NULL, replaced_at INTEGER NOT NULL DEFAULT 0,
+  dated TEXT NOT NULL DEFAULT '', UNIQUE(owner, file_hash));
 CREATE TABLE IF NOT EXISTS chunks(
   id INTEGER PRIMARY KEY AUTOINCREMENT, document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
   owner TEXT NOT NULL, idx INTEGER NOT NULL, text TEXT NOT NULL, context TEXT NOT NULL, section TEXT NOT NULL,
@@ -35,14 +37,38 @@ CREATE INDEX IF NOT EXISTS chunks_document ON chunks(document_id);
 CREATE TABLE IF NOT EXISTS vector_tables(signature TEXT PRIMARY KEY, name TEXT NOT NULL, dimensions INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS keyword_tables(owner TEXT PRIMARY KEY, name TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS audit(at REAL NOT NULL, owner TEXT NOT NULL, action TEXT NOT NULL, target TEXT, detail TEXT);
+CREATE TABLE IF NOT EXISTS library(owner TEXT PRIMARY KEY, version INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS conversations(
+  n INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, owner TEXT NOT NULL, title TEXT NOT NULL,
+  created REAL NOT NULL, updated REAL NOT NULL);
+CREATE INDEX IF NOT EXISTS conversations_owner ON conversations(owner);
+CREATE TABLE IF NOT EXISTS turns(
+  n INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE,
+  conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE, owner TEXT NOT NULL,
+  question TEXT NOT NULL, standalone TEXT NOT NULL, response TEXT, cited TEXT NOT NULL, removed TEXT, created REAL NOT NULL,
+  removed_at INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS turns_conversation ON turns(conversation_id);
+CREATE TABLE IF NOT EXISTS turn_documents(
+  document_id TEXT NOT NULL, turn INTEGER NOT NULL REFERENCES turns(n) ON DELETE CASCADE,
+  PRIMARY KEY(document_id, turn)) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS turn_documents_turn ON turn_documents(turn);
+CREATE TABLE IF NOT EXISTS cached_answers(
+  n INTEGER PRIMARY KEY, owner TEXT NOT NULL, key TEXT NOT NULL, version INTEGER NOT NULL, created REAL NOT NULL,
+  response TEXT NOT NULL, UNIQUE(owner, key));
 """
 # One table per owner: word rarity counted over everyone's text would reveal other users' words through the scores.
 # M* keeps vowel signs inside words; without it Hindi and similar scripts break into fragments.
 KEYWORDS = """CREATE VIRTUAL TABLE {} USING fts5(words, tokenize="porter unicode61 categories 'L* N* Co M*'")"""
 ADDED = {"chunks": {"parent_start": "INTEGER", "parent_end": "INTEGER", "parent_page_start": "INTEGER",
-                    "parent_page_end": "INTEGER", "parent_hash": "TEXT"}}  # columns newer than the first release
+                    "parent_page_end": "INTEGER", "parent_hash": "TEXT"},
+         # columns newer than the first release
+         "documents": {"replaced_at": "INTEGER NOT NULL DEFAULT 0", "dated": "TEXT NOT NULL DEFAULT ''"},
+         "turns": {"removed_at": "INTEGER NOT NULL DEFAULT 0"}}
 PUBLIC = ("id", "filename", "file_type", "size", "status", "error", "warnings", "version", "embedding",
-          "chunk_count", "created", "updated", "file_hash", "parser_version")
+          "chunk_count", "created", "updated", "file_hash", "parser_version", "dated")
+# Otherwise FTS5 only marks deleted words, and they stay in the file. Older versions rebuild the index instead.
+FORGETS_WORDS = sqlite3.sqlite_version_info >= (3, 42)
+REBUILD_SHARE = 50  # removing more than 1/50 of an index word by word takes longer than rebuilding it
 STOPWORDS = set("a an and are as at be by do does did for from has have how i in is it of on or that the their "
                 "there this to was were what when where which who whom why will with".split())
 
@@ -70,6 +96,7 @@ class Store:
         self.files = folder / "files"
         self.files.mkdir(parents=True, exist_ok=True)
         self.path = folder / "rag.db"
+        self.on_removal: list[Callable[[str], None]] = []  # called with the owner once old text is gone
         with self._db() as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(SCHEMA)
@@ -81,6 +108,8 @@ class Store:
                         db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
                         if name == "parent_hash":
                             self._describe_parents(db)
+                        if name == "removed_at":  # answers removed earlier kept their completed question
+                            db.execute("UPDATE turns SET standalone=question WHERE removed IS NOT NULL")
             db.execute("DROP TABLE IF EXISTS chunks_fts")  # the single index of earlier versions
             for row in db.execute("SELECT DISTINCT owner FROM chunks").fetchall():
                 self._keyword_table(db, row["owner"])
@@ -106,6 +135,7 @@ class Store:
             db.enable_load_extension(False)
             db.create_function("split_unspaced", 1, split_unspaced, deterministic=True)
             db.execute("PRAGMA foreign_keys=ON")
+            db.execute("PRAGMA secure_delete=ON")  # overwrite deleted text in the file
             with db:  # commit, or roll back on error
                 yield db
         finally:
@@ -172,7 +202,7 @@ class Store:
             return [r["id"] for r in db.execute("SELECT id FROM documents WHERE status IN ('queued','processing')")]
 
     def publish(self, document_id: str, text: str, chunks: list[Chunk], warnings: list[str], parser_version: str,
-                signature: str | None, vectors: list[list[float]] | None) -> bool:
+                signature: str | None, vectors: list[list[float]] | None, dated: str = "") -> bool:
         """Swap in new content in one transaction. False if the document was deleted meanwhile."""
         with self._db() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -198,13 +228,15 @@ class Store:
             size = self.file_path(document_id, new or doc["file_hash"]).stat().st_size
             name = doc["pending_name"] or doc["filename"]
             db.execute("UPDATE documents SET status='ready',error=NULL,text=?,warnings=?,parser_version=?,embedding=?,"
-                       "chunk_count=?,updated=?,filename=?,file_type=?,size=?,file_hash=?,version=version+?,"
+                       "chunk_count=?,dated=?,updated=?,filename=?,file_type=?,size=?,file_hash=?,version=version+?,"
                        "pending_hash=NULL,pending_name=NULL WHERE id=?",
                        (text, json.dumps(warnings), parser_version, signature if vectors else None, len(chunks),
-                        time.time(), name, Path(name).suffix.lower(), size, new or doc["file_hash"], bool(new),
+                        dated, time.time(), name, Path(name).suffix.lower(), size, new or doc["file_hash"], bool(new),
                         document_id))
+            self._changed(db, doc["owner"], document_id, "replaced" if new else None)
         if new:
             self.file_path(document_id, doc["file_hash"]).unlink(missing_ok=True)
+            self._removed(doc["owner"])
         return True
 
     def fail(self, document_id: str, message: str):
@@ -222,15 +254,63 @@ class Store:
                 return False
             self._clear(db, document_id)
             db.execute("DELETE FROM documents WHERE id=?", (document_id,))
+            self._changed(db, owner, document_id, "deleted")
         for path in self.files.glob(f"{document_id}-*"):
             path.unlink(missing_ok=True)
+        self._removed(owner)
         return True
 
+    # ---------- what was built on the documents ----------
+    def _removed(self, owner: str):
+        for forget in self.on_removal:
+            forget(owner)
+        self.empty_log()
+
+    def empty_log(self):
+        """The write-ahead log still holds deleted text. If a reader is in the way, the last connection to close
+        empties it."""
+        with self._db() as db:
+            db.execute("PRAGMA busy_timeout=1000")
+            db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
+
+    @staticmethod
+    def library_version(db, owner: str) -> int:
+        row = db.execute("SELECT version FROM library WHERE owner=?", (owner,)).fetchone()
+        return row["version"] if row else 0
+
+    @staticmethod
+    def raise_library_version(db, owner: str):
+        """Cached answers of the old version can never be served, so they go too."""
+        db.execute("INSERT INTO library VALUES(?,1) ON CONFLICT(owner) DO UPDATE SET version=version+1", (owner,))
+        db.execute("DELETE FROM cached_answers WHERE owner=?", (owner,))
+
+    def _changed(self, db, owner: str, document_id: str, removed: str | None):
+        """Call inside the transaction that changes a document. removed says why its old text must be forgotten."""
+        self.raise_library_version(db, owner)
+        if removed:
+            version = self.library_version(db, owner)
+            db.execute("UPDATE documents SET replaced_at=? WHERE id=?", (version, document_id))
+            db.execute("UPDATE turns SET response=NULL,standalone=question,removed=?,removed_at=? WHERE owner=?"
+                       " AND response IS NOT NULL AND n IN (SELECT turn FROM turn_documents WHERE document_id=?)",
+                       (removed, version, owner, document_id))
+
     def _clear(self, db, document_id: str):
+        doc = db.execute("SELECT owner,count(*) n FROM chunks WHERE document_id=?", (document_id,)).fetchone()
+        if not doc["n"]:
+            return
         mine = "(SELECT id FROM chunks WHERE document_id=?)"
-        for row in db.execute("SELECT name FROM vector_tables UNION ALL SELECT name FROM keyword_tables WHERE owner="
-                              "(SELECT owner FROM documents WHERE id=?)", (document_id,)).fetchall():
+        for row in db.execute("SELECT name FROM vector_tables").fetchall():
             db.execute(f"DELETE FROM {row['name']} WHERE rowid IN {mine}", (document_id,))
+        fts = self._keyword_table(db, doc["owner"])
+        total = db.execute(f"SELECT count(*) FROM {fts}_docsize").fetchone()[0]
+        rebuild = not FORGETS_WORDS or doc["n"] * REBUILD_SHARE > total
+        if rebuild and FORGETS_WORDS:
+            db.execute(f"INSERT INTO {fts}({fts},rank) VALUES('secure-delete',0)")
+        db.execute(f"DELETE FROM {fts} WHERE rowid IN {mine}", (document_id,))
+        if rebuild:
+            db.execute(f"INSERT INTO {fts}({fts}) VALUES('rebuild')")
+        if rebuild and FORGETS_WORDS:
+            db.execute(f"INSERT INTO {fts}({fts},rank) VALUES('secure-delete',1)")
         db.execute("DELETE FROM chunks WHERE document_id=?", (document_id,))
 
     def get(self, owner: str, document_id: str) -> dict | None:
@@ -284,6 +364,10 @@ class Store:
             db.execute("INSERT OR IGNORE INTO keyword_tables VALUES(?,?)", (owner, name))
             db.execute(f"INSERT INTO {name}(rowid,words) SELECT id, split_unspaced(CASE context WHEN '' THEN"
                        " text ELSE context||char(10)||text END) FROM chunks WHERE owner=?", (owner,))
+        if FORGETS_WORDS and not db.execute(f"SELECT 1 FROM {name}_config WHERE k='secure-delete' AND v=1").fetchone():
+            db.execute(f"INSERT INTO {name}({name},rank) VALUES('secure-delete',1)")
+            if old:  # words of documents deleted before this option was on
+                db.execute(f"INSERT INTO {name}({name}) VALUES('rebuild')")
         return name
 
     @staticmethod
@@ -334,10 +418,26 @@ class Store:
                               " WHERE owner=? AND id IN (SELECT value FROM json_each(?))", (owner, json.dumps(chunk_ids)))
             return {r["id"]: r["k"] for r in rows}
 
+    def documents_of(self, owner: str, chunk_ids: list[int]) -> dict[int, str]:
+        with self._db() as db:
+            rows = db.execute("SELECT id, document_id FROM chunks WHERE owner=? AND id IN (SELECT value FROM json_each(?))",
+                              (owner, json.dumps(chunk_ids)))
+            return {r["id"]: r["document_id"] for r in rows}
+
+    def chunk_ids(self, owner: str, document_id: str, longest: int) -> list[int]:
+        """A document's chunks in reading order. Empty if its text has more than longest characters."""
+        with self._db() as db:
+            db.execute("BEGIN")  # both reads see the same version
+            row = db.execute("SELECT length(text) n FROM documents WHERE id=? AND owner=?", (document_id, owner)).fetchone()
+            if row is None or row["n"] > longest:
+                return []
+            return [r["id"] for r in db.execute("SELECT id FROM chunks WHERE document_id=? AND owner=? ORDER BY start, idx",
+                                                (document_id, owner))]
+
     def hits(self, owner: str, chunk_ids: list[int]) -> list[Hit]:
         """Load chunks in the order given."""
         with self._db() as db:
-            rows = db.execute("SELECT c.*, d.filename FROM chunks c JOIN documents d ON d.id=c.document_id"
+            rows = db.execute("SELECT c.*, d.filename, d.dated FROM chunks c JOIN documents d ON d.id=c.document_id"
                               " WHERE c.owner=? AND c.id IN (SELECT value FROM json_each(?))",
                               (owner, json.dumps(chunk_ids))).fetchall()
             # Each text is read once: it can be 20 MB, and many hits can share it.
@@ -348,7 +448,7 @@ class Store:
                             if r["document_id"] == document_id and r["parent_start"] is not None}
         found = {r["id"]: Hit(r["id"], r["document_id"], r["filename"], r["text"], r["section"], r["page_start"],
                               r["page_end"], r["start"], r["end"], r["context"], r["content_hash"],
-                              parent_start=r["parent_start"], parent_end=r["parent_end"],
+                              parent_start=r["parent_start"], parent_end=r["parent_end"], dated=r["dated"],
                               parent_text=parents[r["id"]], parent_page_start=r["parent_page_start"],
                               parent_page_end=r["parent_page_end"]) for r in rows}
         return [found[i] for i in chunk_ids if i in found]

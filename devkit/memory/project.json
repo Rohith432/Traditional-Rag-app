@@ -1,5 +1,5 @@
 {
- "phase": "Everything that needs no real model is finished",
+ "phase": "Conversations, intent, prompts, caching and output schemas are built and reviewed",
  "constraints": [
   "Runtime stays traditional RAG: query, retrieval, context, LLM, answer. No agentic, graph, corrective, self or adaptive RAG.",
   "Never fabricate a source, benchmark or token count. Label estimates.",
@@ -7,7 +7,7 @@
   "Every chunk keeps its document id, page or section, and character offsets.",
   "Edit only the files your agent owns. Keep published interfaces compatible.",
   "An optimization stays only if the held-out benchmark shows a gain.",
-  "Never run models or deploy through GitHub. CI may only run tests with fake models.",
+  "Nothing runs on GitHub: no models, deployment or tests. Run the tests locally before every pull request.",
   "Interfaces in app/interfaces.py and fields in app/config.py are frozen for this round; report a needed change as a blocker."
  ],
  "decisions": [
@@ -81,7 +81,40 @@
     "security"
    ],
    "decision": "Each file is parsed in a separate, limited process. PDFium crashed the server when two PDFs were read at once."
+  },
+  {
+   "id": "ADR-10",
+   "tags": [
+    "generation",
+    "retrieval",
+    "backend"
+   ],
+   "decision": "Follow-ups are completed before the single search, by rules when possible and by one small model call otherwise. Earlier answers are never evidence. Runtime stays one search and one answer."
+  },
+  {
+   "id": "ADR-11",
+   "tags": [
+    "storage",
+    "backend"
+   ],
+   "decision": "Only exact repeats are cached, per user. Semantic answer caching is not used: a near match can return a wrong answer."
+  },
+  {
+   "id": "ADR-12",
+   "tags": [
+    "generation",
+    "backend"
+   ],
+   "decision": "The model writes cited text. Code builds both outputs from it: JSON for programs, and ordered blocks for people. Optional last lines MISSING: and CONFLICT: carry what code cannot work out."
+  },
+  {
+   "id": "ADR-13",
+   "tags": [
+    "retrieval",
+    "generation"
+   ],
+   "decision": "Intent is found by rules. It may widen retrieval, limit a summary or comparison to clearly named documents, change the format, or skip the search for greetings and empty requests. When unsure, search everything with the defaults. The app asks back only when there is nothing to search for, or a summary names no document."
   }
  ],
- "next": "T21 when the owner asks. First compare RRF k=10, weighted fusion and parent-child 512 with the defaults."
+ "next": "T21 when the owner asks. Compare prompt versions 1 and 2, and check follow-up completion with a small model."
 }

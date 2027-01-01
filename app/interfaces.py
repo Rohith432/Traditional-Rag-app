@@ -60,9 +60,31 @@ class Hit:
     scores: dict[str, float] = field(default_factory=dict)
     parent_start: int | None = None
     parent_end: int | None = None
+    dated: str = ""  # YYYY-MM-DD written in the document itself, never the upload time
     parent_text: str = ""  # empty unless the chunk has a parent
     parent_page_start: int | None = None
     parent_page_end: int | None = None
+
+
+@dataclass(frozen=True)
+class Turn:
+    """One earlier question in a conversation. Kept to understand the next question, never as evidence for an answer."""
+    question: str
+    standalone: str = ""  # the question as it was searched
+    answer: str = ""
+    document_ids: tuple[str, ...] = ()  # documents the answer cited
+
+
+@dataclass(frozen=True)
+class Understood:
+    """What the pipeline does with a question. There is still one search and one answer."""
+    question: str    # as typed
+    standalone: str  # complete without the conversation; this is searched and answered
+    intent: str = "fact"  # fact | how_to | comparison | list | summary | small_talk | unclear
+    rewritten_by: str = ""  # "", "rules" or the model's signature
+    document_ids: tuple[str, ...] = ()  # documents the question names or that the conversation is about
+    assumption: str = ""  # shown to the user when the question could be read another way
+    topic_changed: bool = False  # the conversation was left out because the question starts something new
 
 
 @dataclass
@@ -71,6 +93,27 @@ class Completion:
     input_tokens: int | None = None
     output_tokens: int | None = None
     truncated: bool = False
+    finish: str = "stop"  # stop | length | refusal | other
+
+
+@dataclass
+class Claim:
+    """One sentence of an answer. answer[start:end] == text; offsets count Unicode code points."""
+    id: str
+    start: int
+    end: int
+    text: str
+    source_numbers: list[int] = field(default_factory=list)
+    check: str = "passed"  # passed | figures_missing | figures_nearby | no_source | not_needed
+
+
+@dataclass
+class Issue:
+    """A problem found by code. Codes are stable; messages are for people."""
+    code: str  # unknown_source | figure_missing | figure_nearby | no_source | uncited | truncated | unknown_ending
+    #            search_degraded | not_saved
+    message: str
+    claim_ids: list[str] = field(default_factory=list)
 
 
 class Embedder(Protocol):

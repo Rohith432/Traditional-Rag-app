@@ -14,6 +14,10 @@
 
 Audit entries record who did what and when, never the question text.
 
+Deleting or replacing a document also removes saved answers, completed questions, cached answers and search vectors that could hold its text,
+and overwrites its words in the database file. Earlier databases may still hold text deleted before this version. File names stay in the
+audit log. Saved conversations and cached answers belong to one user and are never shared.
+
 ## How files are read
 Each file is read in a separate process that ends with the file.
 
@@ -41,6 +45,8 @@ The scanner must be able to read a file that only the server's user can open. Wi
 new upload is not read, but its stored copy stays until the document is deleted. No real scanner has been tested with the app.
 
 ## Known limits
+- **Completing a follow-up** uses earlier answers, which may repeat text from a document. Code refuses a completion that adds instructions,
+  figures or new words, but no real model has been tried.
 - **Prompt injection is reduced, not solved.** No real model has been tested against the attack documents yet.
 - **The parsing process is limited, not locked in.** A file that takes control of a parser runs as the same system user as
   the server. It could use the network, read the database, or read the server's own environment, including provider keys.

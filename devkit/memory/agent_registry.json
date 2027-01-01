@@ -6,7 +6,8 @@
    "docs/RESEARCH.md",
    "devkit/memory/research_index.json",
    "docs/SKILLS.md",
-   "skills/*"
+   "skills/*",
+   "docs/research/*"
   ]
  },
  {
@@ -48,7 +49,8 @@
   "id": "generation",
   "role": "Context, prompts, LLM providers, citations",
   "owns": [
-   "app/generation/*"
+   "app/generation/*",
+   "app/ingestion/dates.py"
   ]
  },
  {
@@ -58,7 +60,7 @@
    "app/api/*",
    "Dockerfile",
    "compose.yaml",
-   ".github/*"
+   "app/api/*"
   ]
  },
  {
@@ -68,7 +70,8 @@
    "web/*",
    "docs/USER_GUIDE.md",
    "docs/DEVELOPMENT.md",
-   "tests/e2e_ui.py"
+   "tests/e2e_ui.py",
+   "docs/OUTPUT_SCHEMAS.md"
   ]
  },
  {
@@ -108,6 +111,25 @@
   "owns": [
    "bench/*",
    "docs/PERFORMANCE.md"
+  ]
+ },
+ {
+  "id": "conversation",
+  "role": "Saved conversations, follow-ups, intent",
+  "owns": [
+   "app/storage/conversations.py",
+   "app/query/*",
+   "tests/unit/test_query.py",
+   "tests/unit/test_conversations.py",
+   "app/retrieval/pipeline.py"
+  ]
+ },
+ {
+  "id": "caching",
+  "role": "Answer and query caching",
+  "owns": [
+   "app/storage/cache.py",
+   "tests/unit/test_cache.py"
   ]
  }
 ]

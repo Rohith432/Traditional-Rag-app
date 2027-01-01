@@ -20,8 +20,8 @@ flowchart LR
   S --> B
 ```
 
-One retrieval pass and one LLM call per question. There are no loops, no tool use and no model deciding whether to
-search again. Too little evidence leads to an explicit "not in the documents" answer.
+One retrieval pass and one answer per question. A follow-up in a conversation may first use one small model call, which only makes the
+question complete. There are no loops, no tool use and no model deciding whether to search again. Too little evidence leads to an explicit "not in the documents" answer.
 
 ## Configurations compared
 
@@ -55,6 +55,10 @@ less than it costs in latency, D is the fallback.
 | ADR-6 | FastAPI and plain modules, no RAG framework | The pipeline is a dozen steps; each must be swappable and measurable | Integrations we would otherwise rewrite |
 | ADR-7 | One LLM call; citations checked in code; abstention allowed | R08, R09 | Generation experiments |
 | ADR-9 | Each file is parsed in a separate, limited process | PDFium crashed the server when two PDFs were read at once; hostile files | A faster safe parser |
+| ADR-10 | Complete follow-ups before the single search; earlier answers are never evidence | Recall@5 rose from 0.39 to 0.52 on questions that need context, in one benchmark | A retriever trained on conversations |
+| ADR-11 | Cache exact repeats only, per user | Near-match caches gave 4.7 to 34% wrong answers in one study | Proof of a safe method on our data |
+| ADR-12 | The model writes cited text; code builds JSON and the reading layout | One provider refuses both together; works with every provider | A provider-neutral citation format |
+| ADR-13 | Rules find the intent. It can widen the search, limit a summary or comparison to named documents, change the format, or skip the search for a greeting or an empty request. When unsure, search normally | Misrouting "no search" is the least reliable choice | A labelled set showing a model does better |
 | ADR-8 | Python retrieval metrics are the gate; RAGAS is secondary | LLM judges can be wrong | Agreement with human labels |
 
 ### Measured: storage spike
@@ -84,7 +88,7 @@ settings. Vectors are stored per embedding model, so switching models never mixe
 | E2 | Embedding models | Best chunking from E1 |
 | E3 | Dense, BM25, RRF at k=10 and 60, weighted fusion; top-k; threshold | E1, E2 winners |
 | E4 | No reranker and two or more rerankers; 10, 20, 50 candidates | E3 winner |
-| E5 | Prompt, context order, context limit | E4 winner |
+| E5 | Prompt (version 1 against 2), context order, context limit, follow-up completion | E4 winner |
 | E6 | Ablations, one component removed at a time | Final configuration |
 
 Most small embedding models stop at 512 tokens, so larger sizes in E1 need a long-context model; otherwise the
