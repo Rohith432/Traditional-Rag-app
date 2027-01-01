@@ -132,10 +132,12 @@ def check_open(page):
 
 
 def check_failures(page, llm, snap):
+    # The blank picture has no text, so it fails too. Let it finish first, or both may be reported together.
+    expect(item(page, "plan.png")).to_contain_text("Failed", timeout=20000)
     upload(page, "tool.exe", b"MZ")
     expect(page.locator("#upload-note")).to_contain_text("tool.exe: '.exe' files are not supported")
     upload(page, "broken.pdf", b"%PDF-1.4 this is not really a PDF")
-    expect(item(page, "broken.pdf")).to_contain_text("Failed", timeout=10000)
+    expect(item(page, "broken.pdf")).to_contain_text("Failed", timeout=20000)
     expect(item(page, "broken.pdf").locator(".note")).to_be_visible()
     expect(page.locator("#upload-note")).to_have_text("broken.pdf failed.")
     snap("failures")
