@@ -23,10 +23,12 @@ With no models set, search works by keyword and asking is off. The interactive A
 | `app/config.py` | Every setting, read from the environment and checked at start |
 | `app/providers.py` | Model providers over HTTPS |
 | `app/ingestion/parsers.py` | File to text blocks, with page and section |
+| `app/ingestion/sandbox.py` | Runs the parser in a separate, limited process; optional malware scan |
 | `app/ingestion/pipeline.py` | Background work: parse, chunk, embed, store |
 | `app/chunking/chunkers.py` | Blocks to chunks |
 | `app/storage/sqlite.py` | All database access |
 | `app/retrieval/pipeline.py` | Vector and keyword search, fusion, reranking |
+| `app/generation/checks.py` | Checks citations and figures in an answer |
 | `app/generation/generator.py` | Prompt, one model call, citation checks |
 | `app/api/main.py` | HTTP API, sign-in and limits |
 | `web/` | The interface: plain HTML, CSS and JavaScript, no build step |
@@ -98,7 +100,8 @@ The test browser has no PDF viewer, so the browser check confirms which PDF is h
 
 Everything is in `DATA_DIR`: `rag.db` (SQLite) and `files/` (the originals). Back up both together, with the server stopped.
 
-- `documents`, `chunks` and `audit` are ordinary tables. `chunks_fts` is the keyword index.
+- `documents`, `chunks` and `audit` are ordinary tables. Each user has their own keyword index, listed in
+  `keyword_tables`, so one user's files never affect another's scores.
 - Each embedding model has its own vector table, listed in `vector_tables`. After a model change, old documents are found by keyword
   only until they are re-indexed.
 - Every read for a user filters by `owner` inside the SQL. Keep it that way in new queries.

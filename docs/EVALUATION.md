@@ -1,19 +1,25 @@
 # Evaluation
 
-`eval/questions.json` has 28 questions in 14 categories over 8 made-up documents, each with the passages that answer it. Half are
-for tuning (`dev`) and half are held out (`test`).
+`eval/questions.json` has 90 questions in 14 categories: 45 for tuning (`dev`) and 45 held out (`test`), 12 of them unanswerable. They
+cover 46 fictional documents, about 28,000 words, in Markdown, HTML, CSV, text, Word and PDF, with Spanish and Hindi passages, near
+duplicates, superseded policies and two documents with hidden instructions for an AI.
 
 ```bash
-python -m eval.run              # retrieval, free without an embedding provider
-python -m eval.run --answers    # also generate answers; uses paid models
+python -m eval.run --help
+python -m eval.run --strategies recursive parent_child --sizes 256 512     # compare settings, no model needed
+python -m eval.run --embedder standin-lsa --modes keyword hybrid           # exercise vector search offline
+python -m eval.run --answers                                               # real models; costs money
 ```
 
-Recall@k, precision@k, hit rate, MRR and nDCG are computed in code. Answers are checked for the expected figures and for a citation to
-a passage that supports them. These checks are strict on wording, so read the listed failures by hand.
+## How it scores
+- A passage counts as found once the results together cover all of it. Part of a passage earns nothing.
+- `recall_1000_tokens` and similar measure what fits in the same amount of context. Use these to compare chunk sizes.
+- Intervals are 95% bootstrap. Differences are paired by question against a named baseline.
+- The runner allows at most two configurations on the test split, to discourage tuning on it.
+- Answer checks look for expected figures and a citation that supports them. They are strict on wording, so read the failures.
 
-## First result
-
-Keyword search only, dev split (13 answerable questions), k=3, 1 January 2027: recall 1.0, MRR 0.91, nDCG 0.933.
-
-**This set is too easy to choose between configurations.** Keyword search already finds every passage, so nothing can beat it on recall.
-It catches breakage. Choosing chunk sizes, models and rerankers needs real documents and questions.
+## Limits
+- Written by an AI and not reviewed by a person. About three quarters of the new text is generated filler.
+- 39 answerable questions per split show only large differences.
+- A few older questions are vague enough to have other valid answers that are not labelled.
+- RAGAS and other model-judged scores are not used. They need a real model, and the research shows only partial agreement with people.

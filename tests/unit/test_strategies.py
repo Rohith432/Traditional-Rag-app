@@ -136,7 +136,8 @@ def test_parent_over_budget_gives_way_to_the_passage():
 
 def test_numbers_are_checked_against_what_the_model_saw():
     hits = [child("Rate is 55.", 1)]
-    assert check("It was 77 [1].", hits)[2] == []
+    note, = check("It was 77 [1].", hits)[2]
+    assert "around the cited passage" in note and "77" in note
     hits[0].parent_text = ""
     assert "77" in check("It was 77 [1].", hits)[2][0]
     table = Hit(1, "d", "f.csv", "North | 10", "", None, None, 0, 10, "Region | 2024")
@@ -152,8 +153,8 @@ def test_weighted_fusion():
 def test_weighted_fusion_edge_cases():
     assert fuse_weighted([], [], 0.5) == []
     assert fuse_weighted([], [(1, 3.0), (2, 1.0)], 1.0) == [(1, 1.0), (2, 0.0)]
-    assert fuse_weighted([(1, 0.2)], [], 0.0) == [(1, 1.0)]
-    assert fuse_weighted([(1, 0.3), (2, 0.3)], [(2, 5.0)], 0.5) == [(2, 1.0), (1, 0.5)]
+    assert fuse_weighted([(1, 0.2)], [], 0.0) == [(1, 0.5)]
+    assert fuse_weighted([(1, 0.3), (2, 0.3)], [(2, 5.0)], 0.5) == [(2, 0.5), (1, 0.25)]
 
 
 def stored(folder: Path, *texts) -> Store:

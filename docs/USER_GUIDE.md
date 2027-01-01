@@ -17,7 +17,7 @@ You can add PDF, Word, Excel, PowerPoint, text, Markdown, web page, CSV, JSON, X
 20 files at a time. The size limit is shown in the box and covers all the files you add together.
 
 Scanned pages and images are read with text recognition, which can misread numbers. The document then shows a note asking you to check
-them. Scans are read as English only.
+them. Scans are read as English unless the person running the app has set other languages.
 
 If a file shows **Failed**, the reason is below its name. Common ones are a password, a damaged file, or no text to read.
 
@@ -61,6 +61,8 @@ always downloaded.
 |---|---|
 | Not found in the cited text, so check them | The answer has a number the cited passage does not. Check it in the original |
 | This answer has no valid citation | Do not rely on the answer |
+| Found only in the text around the cited passage | The number is in nearby text the model also read. Open the surrounding text and check it |
+| No source is given for | That sentence has no citation. Treat it as unsupported |
 | The model cited a source that does not exist | That citation was removed. Check the sentence it was in |
 | The answer was cut off at the length limit | Ask a narrower question |
 | Vector search was unavailable | Only exact words were searched. Try again later |
@@ -69,7 +71,8 @@ always downloaded.
 "I could not find this in your documents" means the passages found did not answer the question. Try the words the document uses, or use
 **Search** to look yourself.
 
-A citation shows where a statement was taken from. It does not prove that the model understood it correctly. Check anything important.
+A citation shows where a statement was taken from. It does not prove that the model understood it correctly. The app's own check of figures catches
+many mistakes, not all. Check anything important.
 
 **Show steps** adds the passages considered, their scores and the time each step took. Turn it on before you ask.
 

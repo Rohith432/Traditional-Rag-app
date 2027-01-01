@@ -16,6 +16,7 @@ import hashlib
 import inspect
 import json
 import os
+import re
 import sqlite3
 import statistics as st
 import subprocess
@@ -175,7 +176,7 @@ def build_index(folder: Path, files: dict[str, bytes], s: Settings, embedder, co
 
 
 def spans(hits, parents: bool = False) -> list[tuple[str, tuple[int, int]]]:
-    return [(h.filename, (h.parent_start, h.parent_end) if parents and h.parent_start is not None else (h.start, h.end))
+    return [(h.filename, (h.parent_start, h.parent_end) if parents and h.parent_text else (h.start, h.end))
             for h in hits]
 
 
@@ -207,6 +208,11 @@ def same(text: str) -> str:
     return text.lower().replace(",", "")
 
 
+def states(answer: str, expected: str) -> bool:
+    """Whole words and numbers only: 24 is not in 240 or 2024."""
+    return re.search(rf"(?<![\w.]){re.escape(same(expected))}(?![\d]|\.\d)", same(answer)) is not None
+
+
 def check_answers(c: Config, retriever, llm, questions: list[dict], texts: dict[str, str], budget: int) -> list[dict]:
     out = []
     for q in questions:
@@ -217,8 +223,8 @@ def check_answers(c: Config, retriever, llm, questions: list[dict], texts: dict[
         out.append({
             "id": q["id"], "category": q["category"], "status": ans.status, "answer": ans.text, "warnings": ans.warnings,
             "correct": ans.status == "not_found" if not q["relevant"] else
-                       ans.status != "not_found" and all(same(x) in same(ans.text) for x in q["answer_contains"]),
-            "citation_ok": not q["relevant"] or any(found_at(q["relevant"], texts, seen))})
+                       ans.status != "not_found" and all(states(ans.text, x) for x in q["answer_contains"]),
+            "citation_ok": None if not q["relevant"] else any(found_at(q["relevant"], texts, seen))})
     return out
 
 
@@ -306,12 +312,13 @@ def main(argv: list[str] | None = None):
     if answers:
         n = len(answers)
         summary = {"model": llm.signature, "correct": sum(x["correct"] for x in answers),
-                   "citation_ok": sum(x["citation_ok"] for x in answers), "questions": n}
+                   "citation_ok": sum(x["citation_ok"] or 0 for x in answers), "questions": n,
+                   "answerable": sum(x["citation_ok"] is not None for x in answers)}
         next(r for r in rows if r["name"] == names[-1])["answers"] = summary
         print(f"\nAnswers ({llm.signature}, {names[-1]}, k={settings.top_k}): correct {summary['correct']}/{n}, "
-              f"citation supports it {summary['citation_ok']}/{n}. Read failures by hand:")
+              f"citation supports it {summary['citation_ok']}/{summary['answerable']}. Read failures by hand:")
         for x in answers:
-            if not (x["correct"] and x["citation_ok"]):
+            if not x["correct"] or x["citation_ok"] is False:
                 print(f"  {x['id']} [{x['status']}] {x['answer'][:300]}")
     if notice:
         print(f"NOTE: {notice}.")

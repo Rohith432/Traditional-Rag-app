@@ -36,6 +36,8 @@ class Chunk:
     # Parent-child only: the wider slice of the document given to the model when this chunk matches.
     parent_start: int | None = None
     parent_end: int | None = None
+    parent_page_start: int | None = None
+    parent_page_end: int | None = None
 
     @property
     def search_text(self) -> str:
@@ -59,6 +61,8 @@ class Hit:
     parent_start: int | None = None
     parent_end: int | None = None
     parent_text: str = ""  # empty unless the chunk has a parent
+    parent_page_start: int | None = None
+    parent_page_end: int | None = None
 
 
 @dataclass

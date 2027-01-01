@@ -37,10 +37,10 @@ def test_semantic_ingestion_uses_the_document_embedder(make_api):
     assert api.add("b.md", DOC + " More.")["error"] == "embeddings down"
 
 
-@pytest.mark.parametrize("mode", ["hybrid", "vector", "keyword"])
-def test_weighted_fusion_end_to_end(make_api, mode):
+@pytest.mark.parametrize("mode,score", [("hybrid", 0.65), ("vector", 1), ("keyword", 0.5)])  # one keyword match counts half
+def test_weighted_fusion_end_to_end(make_api, mode, score):
     api = make_api(fusion="weighted", fusion_weight=0.3)
     api.add("a.txt", "Zebras have stripes.")
     api.add("b.txt", "Lions have manes.")
     top = api.call("POST", "/search", json={"question": "zebras stripes", "mode": mode}).json()["results"][0]
-    assert top["filename"] == "a.txt" and top["scores"]["fused"] == 1
+    assert top["filename"] == "a.txt" and top["scores"]["fused"] == score

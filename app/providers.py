@@ -147,7 +147,8 @@ class CloudEmbedder:
         self.dimensions = cfg.option("dimensions")
         self.prefix = {"query": cfg.option("query_prefix"), "document": cfg.option("document_prefix")}
         self.batch = int(cfg.option("batch_size", "64"))
-        self.signature = "|".join((cfg.provider, cfg.model, self.dimensions, self.prefix["document"]))
+        server = cfg.base_url if cfg.base_url != self.provider.base_url else ""  # the same name elsewhere is another model
+        self.signature = "|".join((cfg.provider, cfg.model, self.dimensions, self.prefix["document"]) + ((server,) if server else ()))
 
     def embed(self, texts: list[str], kind: str) -> list[list[float]]:
         out: list[list[float]] = []

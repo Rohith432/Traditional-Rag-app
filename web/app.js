@@ -247,14 +247,19 @@ const SCORES = { vector: "vector", keyword: "keyword", fused: "combined", rerank
 const scoreText = (scores) => Object.entries(scores || {}).map(([k, v]) => `${SCORES[k] || k} ${v}`).join(", ");
 const pages = (s) => (s.page_start == null ? "" : s.page_end == null || s.page_end === s.page_start ? String(s.page_start) : `${s.page_start} to ${s.page_end}`);
 
-const passageParts = (s) => [
+const parentPages = (s) => pages({ page_start: s.parent_page_start, page_end: s.parent_page_end });
+const onPages = (p) => (p ? `, ${p.includes(" to ") ? "pages" : "page"} ${p}` : "");
+
+const passageParts = (s, forAnswer = false) => [
+  s.parent_text && el("p", { className: "small", textContent: `Matched passage${onPages(pages(s))}` }),
   el("p", { className: "passage", textContent: s.text }),
-  s.parent_text && s.parent_text !== s.text && el("details", {}, el("summary", { textContent: "Show the surrounding text" }),
+  s.parent_text && s.parent_text !== s.text && el("details", {},
+    el("summary", { textContent: `${forAnswer ? "Show all the text the model read" : "Show the surrounding text"}${onPages(parentPages(s))}` }),
     el("p", { className: "passage", textContent: s.parent_text })),
   facts([["Document", s.filename], ["Page", pages(s)], ["Section", s.section],
     ["Position", s.start == null ? "" : `characters ${s.start} to ${s.end}`], ["Scores", scoreText(s.scores)]])];
 
-function sourceBox(s, { cited = true, preview = false } = {}) {
+function sourceBox(s, { cited = true, preview = false, forAnswer = false } = {}) {
   const act = (label, run) => el("button", { type: "button", textContent: label, onclick: () => {
     box.querySelector(":scope > .error")?.remove();
     run().catch((e) => alertIn(box, e));
@@ -262,7 +267,7 @@ function sourceBox(s, { cited = true, preview = false } = {}) {
   const canOpen = VIEWABLE.includes(extension(s.filename));
   const box = el("details", {},
     el("summary", {}, `${s.number}. ${s.location}${cited ? "" : " (not cited)"}`, preview && el("span", { className: "preview", textContent: s.text })),
-    ...passageParts(s),
+    ...passageParts(s, forAnswer),
     el("div", { className: "row" },
       canOpen && act(s.page_start != null && extension(s.filename) === "pdf" ? `Open at page ${s.page_start}` : "Open", () => openFile(s.document_id, s.page_start)),
       act("Download", () => download(s.document_id, s.filename))));
@@ -324,7 +329,7 @@ async function ask(question) {
     article.append(asking ? answerText(article, r.answer) : el("p", { className: "muted", textContent: headline }));
     article.append(...warnings.map((w) => el("p", { className: "note", textContent: w })));
     if (asking && sources.length) article.append(el("h3", { textContent: "Sources" }));
-    article.append(...sources.map((s) => sourceBox(s, { cited: !asking || (r.citations || []).includes(s.number), preview: !asking })));
+    article.append(...sources.map((s) => sourceBox(s, { cited: !asking || (r.citations || []).includes(s.number), preview: !asking, forAnswer: asking })));
     if (wantSteps) article.append(steps(r, question));
     announce([asking ? `Answer: ${r.answer}` : headline, ...warnings].join(". "));
   } catch (e) {

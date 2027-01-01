@@ -18,13 +18,14 @@ def count_tokens(text: str) -> int:
     return int((len(text) - wide) / 4 + wide / 1.5) + 1
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)  # a large file has millions
 class Unit:
     start: int
     end: int
     tokens: int
     page: int | None
     new_paragraph: bool
+    section: str = ""
 
 
 def assemble(blocks: list[Block]) -> tuple[str, list[int]]:
@@ -54,17 +55,21 @@ def chunk_blocks(blocks: list[Block], size: int = 512, overlap: int = 64, strate
         by_paragraph = prose and strategy in ("recursive", "parent_child")
         nested = strategy == "parent_child" and not table
         for family in _pack(units, parent_size, 0, by_paragraph) if nested else [units]:
-            parent = (family[0].start, family[-1].end) if nested else (None, None)
+            parent = (family[0].start, family[-1].end, *_pages(family)) if nested else ()
             groups = (_split_topics(family, topics, size, minimum) if prose and strategy == "semantic"
                       else _pack(family, size, 0 if table else overlap, by_paragraph))
             for group in groups:
                 a, b = group[0].start, group[-1].end
                 header = first.header if table and not text[a:b].startswith(first.header) else ""
-                pages = [u.page for u in group if u.page is not None]
-                chunks.append(Chunk(text[a:b], a, b, len(chunks), "\n".join(filter(None, (first.section, header))),
-                                    first.section, min(pages, default=None), max(pages, default=None), first.kind,
-                                    *parent))
+                section = group[0].section
+                chunks.append(Chunk(text[a:b], a, b, len(chunks), "\n".join(filter(None, (section, header))),
+                                    section, *_pages(group), first.kind, *parent))
     return text, chunks
+
+
+def _pages(units: list[Unit]) -> tuple[int | None, int | None]:
+    pages = [u.page for u in units if u.page is not None]
+    return min(pages, default=None), max(pages, default=None)
 
 
 def _runs(blocks: list[Block], starts: list[int], size: int, across_sections: bool) -> list[tuple[Block, list[Unit]]]:
@@ -138,7 +143,8 @@ def _units(block: Block, base: int, size: int) -> list[Unit]:
                 space = block.text.rfind(" ", a + 1, shorter)
                 end = space if space > a + (shorter - a) // 2 else shorter
             if block.text[a:end].strip():
-                units.append(Unit(base + a, base + end, count_tokens(block.text[a:end]), block.page, paragraph))
+                units.append(Unit(base + a, base + end, count_tokens(block.text[a:end]), block.page, paragraph,
+                                  block.section))
                 paragraph = False
             a = end
         paragraph = paragraph or ends_paragraph
@@ -152,7 +158,8 @@ def _pack(units: list[Unit], size: int, overlap: int, by_paragraph: bool):
         cut = total + u.tokens > size
         if by_paragraph and u.new_paragraph and not cut and total >= size // 2:
             length = u.tokens
-            for v in units[n + 1:]:
+            for i in range(n + 1, len(units)):  # a slice would copy the rest of the document each time
+                v = units[i]
                 if v.new_paragraph or total + length > size:
                     break
                 length += v.tokens

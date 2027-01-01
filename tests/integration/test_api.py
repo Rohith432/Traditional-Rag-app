@@ -80,7 +80,8 @@ def test_delete_removes_every_trace(api, tmp_path):
     db.enable_load_extension(True)
     sqlite_vec.load(db)
     vec = db.execute("SELECT name FROM vector_tables").fetchone()[0]
-    for table in ("documents", "chunks", "chunks_fts", vec):
+    fts = db.execute("SELECT name FROM keyword_tables").fetchone()[0]
+    for table in ("documents", "chunks", fts, vec):
         assert db.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == 0
 
 
@@ -179,7 +180,8 @@ def test_hindi_keyword_search_matches_whole_words(api):
 def test_old_keyword_index_is_rebuilt(make_api, tmp_path):
     make_api().add("policy.md", LEAVE)
     db = sqlite3.connect(tmp_path / "rag.db")
-    db.executescript("DROP TABLE chunks_fts; CREATE VIRTUAL TABLE chunks_fts USING fts5(search_text, tokenize='porter unicode61')")
+    fts = db.execute("SELECT name FROM keyword_tables").fetchone()[0]
+    db.executescript(f"DROP TABLE {fts}; CREATE VIRTUAL TABLE {fts} USING fts5(search_text, tokenize='porter unicode61')")
     db.close()
     r = make_api().call("POST", "/search", json={"question": "travel approval", "mode": "keyword"}).json()["results"]
     assert "manager approval" in r[0]["text"]
