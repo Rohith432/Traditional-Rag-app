@@ -33,10 +33,26 @@ Choose **Ask**, type a question and press Enter. Shift and Enter starts a new li
 
 - Ask one thing at a time, in a full question.
 - Use the names, codes and dates that appear in the document.
-- Repeat the subject every time. Each question stands alone, so "and for part-time staff?" will not work.
-- Choose a file type or a document below the box to look only there.
+- Choose a file type or a document below the box to look only there. The choice stays until you change it.
+- To follow up, just ask: "and for part-time staff?" works. **Understood as** shows the full question that was searched, so check it
+  when an answer looks off.
+- Choose **New conversation** when you change the subject.
 
-Results disappear when you reload the page, so copy anything you want to keep.
+If you ask the same first question again, you may get the earlier answer, and the page says so. **Ask again** gets a new one.
+
+**Copy text** copies the answer with its sources. **Copy JSON** copies it for use in a program.
+
+## Conversations
+
+Your questions and answers are saved as you ask. On a wide screen the list is beside the answer. On a phone, choose **Conversations**.
+The latest one comes first.
+
+- Select a conversation to read it again or to go on asking.
+- **Rename** changes its name. **Delete** removes one, and **Delete all** removes all of them. Neither can be undone.
+- Conversations you have not used for 90 days are deleted, unless the person running the app chose another limit.
+- Search results and the details from **Show steps** are not saved.
+
+If a document is deleted or replaced, the saved answers that used it are removed. The question stays, with the reason.
 
 ## Search without an answer
 
@@ -47,13 +63,15 @@ Search usually returns something even when nothing fits well. Read the passages 
 
 ## Check an answer
 
-The small numbers in an answer are citations. Select one to open the passage it points to. Each source shows:
+The small numbers in an answer are citations. Select one to open its passage under the text, and again to close it. **Sources** lists
+every cited passage. Each one shows:
 
 - the document, with the page and section when the file has them
 - the exact passage
-- scores, which only put passages in order and are not a measure of truth
+- the date the document gives for itself, if it has one
 
-Sources marked "not cited" were given to the model but not used as evidence.
+**Other passages read** were given to the model but not cited. An answer can also say where the documents disagree and what they do not
+say. The model reports both, so it can miss some.
 
 **Open** shows the original PDF or image in a new tab. If your browser cannot show PDFs, you see only **Download**. Other file types are
 always downloaded.
@@ -63,7 +81,7 @@ always downloaded.
 | Warning | What to do |
 |---|---|
 | Not found in the cited text, so check them | The answer has a number the cited passage does not. Check it in the original |
-| This answer has no valid citation | Do not rely on the answer |
+| This answer does not say where it comes from | Do not rely on the answer |
 | Found only in the text around the cited passage | The number is in nearby text the model also read. Open the surrounding text and check it |
 | No source is given for | That sentence has no citation. Treat it as unsupported |
 | The model cited a source that does not exist | That citation was removed. Check the sentence it was in |
@@ -77,20 +95,21 @@ always downloaded.
 A citation shows where a statement was taken from. It does not prove that the model understood it correctly. The app's own check of figures catches
 many mistakes, not all. Check anything important.
 
-**Show steps** adds the passages considered, their scores and the time each step took. Turn it on before you ask.
+**How this was answered** shows the model and the time each step took. Turn on **Show steps** before you ask to add the passages considered,
+their scores and the text sent to the model. Scores only put passages in order and are not a measure of truth.
 
 ## Replace, re-index and delete
 
 - **Replace** puts a new file in place of the old one. The old version stays searchable until the new one is ready, or if the new one fails.
 - **Re-index** processes the same file again. Use it when a note says the embedding model is different.
-- **Delete** removes the document, its passages and the stored file. It cannot be undone here.
+- **Delete** removes the document, its passages, the stored file and the saved answers that used it. It cannot be undone here.
 
 ## What it cannot do
 
 - It does not search the web or use anything outside your documents.
 - It reads only the few best passages, so it cannot reliably summarise a whole document, count across many files or list everything.
 - It does not understand pictures, charts or drawings, only the text in them.
-- It does not remember earlier questions.
+- It does not use one conversation to answer a question in another.
 - It cannot change your files.
 - It can be wrong. A document can also contain text meant to mislead the model, so be careful with files from strangers.
 

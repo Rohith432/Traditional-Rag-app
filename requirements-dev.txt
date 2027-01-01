@@ -1,5 +1,6 @@
 -r requirements.txt
 numpy>=2
+jsonschema>=4.20
 pytest>=9
 reportlab>=5
 playwright>=1.60

@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import logging
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import httpx
 
@@ -205,6 +205,16 @@ class CloudReranker:
             return [scores[i] for i in range(len(texts))]
         except (KeyError, TypeError, ValueError):
             raise ProviderError(f"{self.cfg.provider} returned unexpected rerank results") from None
+
+
+def make_rewriter(s) -> LLM | None:
+    """The model that completes follow-ups. It gets one short try: the question as typed is a fair fallback."""
+    cfg = s.rewrite or s.llm
+    if cfg is None or s.followups != "auto":
+        return None
+    cfg = replace(cfg, options=(*(o for o in cfg.options if o[0] != "max_tokens"), ("max_tokens", cfg.option("max_tokens", "1000")
+                                                                               if s.rewrite else "1000")))
+    return make_llm(cfg, client=httpx.Client(timeout=httpx.Timeout(4, connect=2)), attempts=1)
 
 
 def make_llm(cfg: ModelConfig | None, **http) -> LLM | None:

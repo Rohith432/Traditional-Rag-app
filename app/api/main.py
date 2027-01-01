@@ -6,23 +6,35 @@ import time
 import uuid
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
+from dataclasses import asdict
+from dataclasses import replace as changed
+from http import HTTPStatus
 from pathlib import Path
+from textwrap import shorten
 from threading import Lock
 from typing import Annotated, Literal
 from urllib.parse import quote
 
 from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, Response, UploadFile
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.api.schema import SCHEMAS, Answer, Problem, human, published
+from app.api.schema import VERSION as SCHEMA_VERSION
 from app.config import Settings, load_settings
-from app.generation.generator import SYSTEM, generate, location, select
+from app.generation import prompts
+from app.generation.generator import generate, location, select
 from app.ingestion.parsers import ParseError, check_type
 from app.ingestion.pipeline import Ingestor
-from app.interfaces import Hit, ProviderError
-from app.providers import make_embedder, make_llm, make_reranker
-from app.retrieval.pipeline import Retriever
+from app.interfaces import Hit, Issue, ProviderError, Understood
+from app.providers import make_embedder, make_llm, make_reranker, make_rewriter
+from app.query.understand import understand
+from app.retrieval.pipeline import Retriever, settings_for
+from app.storage.cache import AnswerCache, cacheable
+from app.storage.conversations import ConversationError, Conversations, LimitError
 from app.storage.sqlite import Busy, Duplicate, Store
 
 log = logging.getLogger("rag")
@@ -33,7 +45,16 @@ HEADERS = {"X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Refe
            "Content-Security-Policy": "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"}
 
 
+FIXED = {"small_talk": ("small_talk", "Hello. Ask me anything about your documents, and I will answer with the passages I used."),
+         "unclear": ("needs_clarification", "What would you like to know about? Name a topic or a document, and I will search for it.")}
+
+
+# "Summarise this", as opposed to "summarise our leave rules", which can be searched.
+WHOLE = re.compile(r"^\W*(?:please |can you |could you )*\w+ (?:me )?(?:this|it|that|the (?:document|file|pdf|report)|everything)\b[^a-z]*(?:for me|please)?\W*$", re.I)
+
+
 class Query(BaseModel):
+    model_config = {"json_schema_extra": {"examples": [{"question": "What is the notice period?", "format": "human"}]}}
     question: str = Field(min_length=1, max_length=2000)
     document_ids: list[str] = Field(default=[], max_length=200)
     file_types: list[str] = Field(default=[], max_length=50)
@@ -41,6 +62,14 @@ class Query(BaseModel):
     mode: Literal["hybrid", "vector", "keyword"] = "hybrid"
     rerank: bool = True
     debug: bool = False
+    format: Literal["machine", "human", "both"] = Field("machine", description="machine: for programs. human: in reading order")
+    conversation_id: str | None = Field(None, max_length=64, description="Continue a saved conversation, or 'new' to start one. "
+                                        "Without it nothing is saved and the question stands alone")
+    use_cache: bool = True
+
+
+class Title(BaseModel):
+    title: str = Field(min_length=1, max_length=120)
 
 
 class BodyGuard:
@@ -93,19 +122,31 @@ class RateLimit:
             q.append(now)
 
 
-def create_app(settings: Settings | None = None, llm=None, embedder=None, reranker=None) -> FastAPI:
+def create_app(settings: Settings | None = None, llm=None, embedder=None, reranker=None, rewriter=None) -> FastAPI:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
     s = settings or load_settings()
     store = Store(s.data_dir)
+    conversations, cache = Conversations(store), AnswerCache(store, s.cache_hours)
+    rewriter = rewriter or (llm if llm and s.followups == "auto" else make_rewriter(s))
     llm, embedder = llm or make_llm(s.llm), embedder or make_embedder(s.embedding)
     reranker = reranker or make_reranker(s.rerank)
-    ingestor, retriever = Ingestor(store, s, embedder), Retriever(store, s, embedder, reranker)
+    ingestor, retriever = Ingestor(store, s, embedder), Retriever(store, s, embedder, reranker, cache)
     limiter, max_bytes = RateLimit(s.requests_per_minute), s.max_upload_mb * 1024 * 1024
+
+    # Everything besides the question that can change an answer. Keys are left out: they do not.
+    def identity(cfg):
+        return cfg and [cfg.provider, cfg.model, cfg.base_url, list(map(list, cfg.options))]
+    cache_parts = {"schema": SCHEMA_VERSION, "prompt": prompts.VERSION, "llm": [llm and llm.signature, identity(s.llm)],
+                   "embedding": [embedder and embedder.signature, identity(s.embedding)],
+                   "reranker": [reranker and reranker.signature, identity(s.rerank)],
+                   "settings": [s.candidates, s.top_k, s.context_tokens, s.wide_context_tokens, s.min_similarity, s.fusion,
+                                s.fusion_weight, s.rrf_k]}
 
     @asynccontextmanager
     async def lifespan(_):
         ingestor.resume()
+        conversations.expire(s.conversation_days)
         yield
         ingestor.close()
 
@@ -114,6 +155,7 @@ def create_app(settings: Settings | None = None, llm=None, embedder=None, rerank
     @app.middleware("http")
     async def guard(request: Request, call_next):
         start, rid = time.perf_counter(), uuid.uuid4().hex[:12]
+        request.state.id = rid
         response = await call_next(request)
         for k, v in HEADERS.items():
             if not (k == "Content-Security-Policy" and request.url.path == "/docs"):
@@ -123,10 +165,24 @@ def create_app(settings: Settings | None = None, llm=None, embedder=None, rerank
                  (time.perf_counter() - start) * 1000)
         return response
 
+    def problem(request: Request, status: int, detail: str, kind: str = "about:blank", errors=(), headers=None):
+        body = Problem(type=kind, title=HTTPStatus(status).phrase, status=status, detail=detail,
+                       instance=f"/requests/{getattr(request.state, 'id', '')}", errors=list(errors))
+        return JSONResponse(body.model_dump(), status, headers, media_type="application/problem+json")
+
     @app.exception_handler(ProviderError)
-    async def provider_error(_, e: ProviderError):
+    async def provider_error(request: Request, e: ProviderError):
         log.warning("provider error: %s", e)
-        return JSONResponse({"detail": f"The model provider failed. {e}"}, 502)
+        return problem(request, 502, f"The model provider failed. {e}", "/problems/provider-failed")
+
+    @app.exception_handler(StarletteHTTPException)
+    async def http_error(request: Request, e: StarletteHTTPException):
+        return problem(request, e.status_code, str(e.detail), headers=e.headers)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid(request: Request, e: RequestValidationError):
+        errors = [{"field": ".".join(map(str, x["loc"][1:])), "message": x["msg"]} for x in e.errors()]
+        return problem(request, 422, "; ".join(f"{x['field']}: {x['message']}" for x in errors)[:500], "/problems/invalid-request", errors)
 
     def identify(authorization: str) -> str | None:
         if not s.auth:
@@ -154,13 +210,13 @@ def create_app(settings: Settings | None = None, llm=None, embedder=None, rerank
         name = re.sub(r"[\x00-\x1f\x7f<>\"]", "", (raw or "").replace("\\", "/").split("/")[-1]).strip()
         return (name[:-len(Path(name).suffix)] if Path(name).suffix else name)[:150] + Path(name).suffix[:12]
 
-    def source(h: Hit, n: int) -> dict:
-        return {"number": n, "chunk_id": h.chunk_id, "document_id": h.document_id, "filename": h.filename,
+    def source(h: Hit, n: int, used: bool = False) -> dict:
+        return {"number": n, "used": used, "dated": h.dated, "chunk_id": h.chunk_id, "document_id": h.document_id, "filename": h.filename,
                 "location": location(h), "section": h.section, "page_start": h.page_start, "page_end": h.page_end,
                 "start": h.start, "end": h.end, "text": h.text, "parent_text": h.parent_text,
                 "parent_page_start": h.parent_page_start, "parent_page_end": h.parent_page_end, "scores": h.scores}
 
-    def find(who: str, q: Query):
+    def typed(q: Query) -> str:
         try:
             question = " ".join(q.question.replace("\0", "").split())
             question.encode()
@@ -168,8 +224,13 @@ def create_app(settings: Settings | None = None, llm=None, embedder=None, rerank
             raise HTTPException(422, "The question contains invalid characters") from None
         if not question:
             raise HTTPException(422, "The question is empty")
-        types = ["." + t.lower().lstrip(".") for t in q.file_types]
-        return question, retriever.retrieve(who, question, q.top_k, q.document_ids, types, q.mode, q.rerank)
+        return question
+
+    def file_types(q: Query) -> list[str]:
+        return ["." + t.lower().lstrip(".") for t in q.file_types]
+
+    def ms(since: float) -> float:
+        return round((time.perf_counter() - since) * 1000, 1)
 
     @app.get("/api/health")
     def health():
@@ -261,33 +322,176 @@ def create_app(settings: Settings | None = None, llm=None, embedder=None, rerank
 
     @app.post("/api/search")
     def search(who: Limited, q: Query):
-        _, r = find(who, q)
+        r = retriever.retrieve(who, typed(q), q.top_k, q.document_ids, file_types(q), q.mode, q.rerank)
         store.audit(who, "search", results=len(r.hits))
         return {"results": [source(h, n) for n, h in enumerate(r.hits, 1)], "timings_ms": r.timings_ms,
                 "warnings": r.warnings}
 
-    @app.post("/api/ask")
-    def ask(who: Limited, q: Query):
+    def previous(who: str, conversation_id: str | None):
+        """Earlier turns, after checking that there is room for one more."""
+        if not conversation_id or conversation_id == "new":
+            return []
+        try:
+            if not conversations.check_room(who, conversation_id):
+                raise HTTPException(404, "Conversation not found")
+        except LimitError as e:
+            raise HTTPException(409, str(e)) from None
+        return conversations.recent(who, conversation_id, s.history_turns) if s.followups != "off" else []
+
+    def save(who: str, q: Query, out: dict, version: int):
+        """Keep the turn. A full or deleted conversation must not cost the user the answer."""
+        try:
+            target = q.conversation_id
+            if target == "new":
+                conversations.expire(s.conversation_days)
+                target = conversations.create(who, shorten(out["question"], 80, placeholder="…") or out["question"][:80])
+            stored = {k: v for k, v in out.items() if k not in ("debug", "conversation_id", "turn_id")}
+            turn = conversations.add_turn(who, target, out["question"], out["standalone_question"], stored,
+                                          list(dict.fromkeys(x["document_id"] for x in out["sources"] if x["used"])), version)
+            if turn is None:
+                raise LimitError("the conversation or a document it uses was deleted meanwhile")
+            out["conversation_id"], out["turn_id"] = target, turn
+        except ConversationError as e:
+            out["issues"].append({"code": "not_saved", "message": f"This answer was not saved: {e}", "claim_ids": []})
+            out["warnings"].append(out["issues"][-1]["message"])
+
+    def reply(q: Query, out: dict) -> dict:
+        out = Answer.model_validate(out).model_dump(exclude=None if q.debug else {"debug"})
+        if q.format == "machine":
+            return out
+        view = human(out).model_dump()
+        ids = {k: out[k] for k in ("request_id", "conversation_id", "turn_id")}
+        return ids | {"human": view} | ({"machine": out} if q.format == "both" else {})
+
+    @app.post("/api/ask", responses={200: {"description": "See /api/schemas/answer and /api/schemas/human-answer"}})
+    def ask(who: Limited, q: Query, request: Request):
         if llm is None:
             raise HTTPException(503, "No answer model is configured. Set LLM_PROVIDER and LLM_MODEL, or use search.")
-        start = time.perf_counter()
-        question, r = find(who, q)
-        sources = select(r.hits, s.context_tokens)
+        start, question = time.perf_counter(), typed(q)
+        version, history = cache.version(who), previous(who, q.conversation_id)
+        base = {"request_id": request.state.id, "question": question, "standalone_question": question}
+        # An answer to a follow-up depends on the conversation, so only questions without one are looked up.
+        key = None
+        if s.cache and q.use_cache and not q.debug and not history:
+            key = cache.key(who, question, cache_parts | q.model_dump(include={"document_ids", "file_types", "top_k", "mode", "rerank"}))
+            if found := cache.get(who, key):
+                out = found | base | {"cached": True, "timings_ms": {"total": ms(start)}}
+                store.audit(who, "ask", status=out["status"], model=llm.signature, cached=True)
+                if q.conversation_id:
+                    save(who, q, out, version)
+                return reply(q, out)
+
+        library = [{"id": d["id"], "filename": d["filename"]} for d in store.list(who) if d["chunk_count"]]
         before = time.perf_counter()
-        a = generate(llm, question, sources)
-        end = time.perf_counter()
+        u = understand(question, history, library, rewriter, s.followups)
+        timings = {"understand": ms(before)}
+        base |= {"standalone_question": u.standalone, "intent": u.intent, "assumption": u.assumption}
+        fixed = FIXED.get(u.intent)
+        if u.intent == "summary" and not q.document_ids and not u.document_ids:
+            if len(library) == 1:
+                u = changed(u, document_ids=(library[0]["id"],), assumption=f"Summarising {library[0]['filename']}, your only document.")
+                base["assumption"] = u.assumption
+            elif library and WHOLE.search(u.standalone):
+                fixed = "needs_clarification", "Which document should I summarise? Give its name, or choose it in the list."
+        if fixed:
+            status, text = fixed
+            out = Answer(status=status, answer=text, timings_ms=timings | {"total": ms(start)}, **base).model_dump()
+            if q.conversation_id:
+                save(who, q, out, version)
+            return reply(q, out)
+
+        r, budget, notes = gather(who, q, u)
+        sources = select(r.hits, budget)
+        before = time.perf_counter()
+        a = generate(llm, question, sources, intent=u.intent, standalone=u.standalone, assumption=u.assumption)
         done = a.completion
-        timings = r.timings_ms | {"generation": round((end - before) * 1000, 1), "total": round((end - start) * 1000, 1)}
+        timings |= r.timings_ms | {"generation": ms(before), "total": ms(start)}
+        issues = [Issue("search_degraded", w) for w in r.warnings + notes] + a.issues
         usage = {"input_tokens": done and done.input_tokens, "output_tokens": done and done.output_tokens}
-        store.audit(who, "ask", status=a.status, model=llm.signature, **usage)
-        out = {"status": a.status, "answer": a.text, "citations": a.citations, "warnings": r.warnings + a.warnings,
-               "sources": [source(h, n) for n, h in enumerate(sources, 1)], "timings_ms": timings, "usage": usage,
-               "model": llm.signature}
+        out = base | {
+            "schema_version": SCHEMA_VERSION, "status": a.status, "finish_reason": a.finish if done else None, "answer": a.text,
+            "claims": [asdict(c) for c in a.claims], "citations": a.citations, "missing": a.missing, "conflicts": a.conflicts,
+            "issues": [asdict(i) for i in issues], "warnings": [i.message for i in issues],
+            "sources": [source(h, n, n in a.citations) for n, h in enumerate(sources, 1)], "model": llm.signature,
+            "usage": usage, "timings_ms": timings, "cached": False, "conversation_id": None, "turn_id": None, "debug": None}
+        store.audit(who, "ask", status=a.status, model=llm.signature, intent=u.intent, **usage)
+        if key and cacheable(out):
+            cache.put(who, key, out, version)
+        if q.conversation_id:
+            save(who, q, out, version)
         if q.debug:
-            out["debug"] = {"query": question, "mode": q.mode, "system_prompt": SYSTEM, "prompt": a.prompt,
+            out["debug"] = {"query": u.standalone, "intent": u.intent, "rewritten_by": u.rewritten_by, "topic_changed": u.topic_changed,
+                            "mode": q.mode, "system_prompt": prompts.system(u.intent), "prompt": a.prompt,
                             "raw_answer": done and done.text,
-                            "candidates": [source(h, n) for n, h in enumerate(r.candidates, 1)]}
-        return out
+                            "candidates": [source(h, n, False) for n, h in enumerate(r.candidates, 1)]}
+        return reply(q, out)
+
+    def gather(who: str, q: Query, u: Understood):
+        """One search, directed by what was asked. Returns the hits, how much text may be sent, and notes for the user."""
+        # A document that was only guessed must not hide the answer if the guess is wrong, so a plain question searches all.
+        guessed = u.assumption and u.intent not in ("summary", "comparison")
+        types, named = file_types(q), q.document_ids or ([] if guessed else list(u.document_ids))
+        wide = u.intent in ("list", "comparison", "summary")
+        budget = max(s.context_tokens, s.wide_context_tokens) if wide else s.context_tokens
+        notes = []
+        if u.intent == "summary" and len(named) == 1:
+            if found := retriever.whole(who, named[0], budget):
+                return found, budget, notes
+            notes.append("The document is too long to read whole, so this summary uses only its best matching passages")
+        top_k = q.top_k or settings_for(u.intent, s.top_k)
+        cover = named if u.intent == "comparison" and len(named) > 1 else []
+        found = retriever.retrieve(who, u.standalone, top_k, named, types, q.mode, q.rerank, cover=cover)
+        return found, budget, notes
+
+    # ---------- saved conversations ----------
+    @app.get("/api/conversations")
+    def list_conversations(who: User):
+        return conversations.list(who)
+
+    @app.get("/api/conversations/{conversation_id}")
+    def get_conversation(who: User, conversation_id: str, format: Literal["machine", "human", "both"] = "both"):
+        if not (found := conversations.get(who, conversation_id)):
+            raise HTTPException(404, "Conversation not found")
+        for turn in found["turns"]:
+            stored = turn.pop("response")
+            out = stored and Answer.model_validate(stored).model_dump(exclude={"debug"})
+            turn["machine"] = out if format != "human" else None
+            turn["human"] = human(out).model_dump() if out and format != "machine" else None
+        return found
+
+    @app.patch("/api/conversations/{conversation_id}")
+    def rename_conversation(who: Limited, conversation_id: str, body: Title):
+        try:
+            if not conversations.rename(who, conversation_id, body.title):
+                raise HTTPException(404, "Conversation not found")
+        except ConversationError as e:
+            raise HTTPException(422, str(e)) from None
+        return {"id": conversation_id, "title": body.title}
+
+    @app.delete("/api/conversations/{conversation_id}", status_code=204)
+    def delete_conversation(who: Limited, conversation_id: str):
+        if not conversations.delete(who, conversation_id):
+            raise HTTPException(404, "Conversation not found")
+        cache.clear(who)  # the same answers may be kept there
+        store.audit(who, "delete_conversation", conversation_id)
+
+    @app.delete("/api/conversations", status_code=200)
+    def delete_conversations(who: Limited):
+        count = conversations.delete_all(who)
+        cache.clear(who)
+        store.audit(who, "delete_conversations", count=count)
+        return {"deleted": count}
+
+    # ---------- published schemas ----------
+    @app.get("/api/schemas")
+    def schemas():
+        return {"schema_version": SCHEMA_VERSION, "schemas": {n: f"/api/schemas/{n}" for n in SCHEMAS}}
+
+    @app.get("/api/schemas/{name}")
+    def schema(name: str):
+        if name not in SCHEMAS:
+            raise HTTPException(404, "Schema not found")
+        return published(name)
 
     app.mount("/", StaticFiles(directory=WEB, html=True), name="web")
     return app

@@ -50,6 +50,7 @@ class Settings:
     candidates: int = 30
     top_k: int = 6
     context_tokens: int = 4000
+    wide_context_tokens: int = 12000  # for lists, comparisons and summaries
     min_similarity: float = 0.0
     requests_per_minute: int = 60
     rewrite: ModelConfig | None = None  # small model for follow-ups; the answer model is used when empty
@@ -96,7 +97,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         ints = {k: int(env[k.upper()]) for k in
                 ("max_upload_mb", "max_pages", "chunk_tokens", "chunk_overlap", "candidates", "top_k",
                  "context_tokens", "requests_per_minute", "parent_tokens", "semantic_percentile", "parse_timeout",
-                 "parse_memory_mb", "rrf_k", "history_turns", "conversation_days", "cache_hours") if env.get(k.upper())}
+                 "parse_memory_mb", "rrf_k", "history_turns", "conversation_days", "cache_hours", "wide_context_tokens") if env.get(k.upper())}
         similarity = float(env.get("MIN_SIMILARITY") or 0)
         weight = float(env.get("FUSION_WEIGHT") or 0.5)
     except ValueError as e:

@@ -24,7 +24,8 @@ CREATE TABLE IF NOT EXISTS documents(
   size INTEGER NOT NULL, file_hash TEXT NOT NULL, pending_hash TEXT, pending_name TEXT, text TEXT NOT NULL DEFAULT '',
   status TEXT NOT NULL, error TEXT, warnings TEXT NOT NULL DEFAULT '[]', version INTEGER NOT NULL DEFAULT 1,
   parser_version TEXT, embedding TEXT, chunk_count INTEGER NOT NULL DEFAULT 0,
-  created REAL NOT NULL, updated REAL NOT NULL, replaced_at INTEGER NOT NULL DEFAULT 0, UNIQUE(owner, file_hash));
+  created REAL NOT NULL, updated REAL NOT NULL, replaced_at INTEGER NOT NULL DEFAULT 0,
+  dated TEXT NOT NULL DEFAULT '', UNIQUE(owner, file_hash));
 CREATE TABLE IF NOT EXISTS chunks(
   id INTEGER PRIMARY KEY AUTOINCREMENT, document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
   owner TEXT NOT NULL, idx INTEGER NOT NULL, text TEXT NOT NULL, context TEXT NOT NULL, section TEXT NOT NULL,
@@ -58,9 +59,10 @@ CREATE TABLE IF NOT EXISTS cached_answers(
 KEYWORDS = """CREATE VIRTUAL TABLE {} USING fts5(words, tokenize="porter unicode61 categories 'L* N* Co M*'")"""
 ADDED = {"chunks": {"parent_start": "INTEGER", "parent_end": "INTEGER", "parent_page_start": "INTEGER",
                     "parent_page_end": "INTEGER", "parent_hash": "TEXT"},
-         "documents": {"replaced_at": "INTEGER NOT NULL DEFAULT 0"}}  # columns newer than the first release
+         # columns newer than the first release
+         "documents": {"replaced_at": "INTEGER NOT NULL DEFAULT 0", "dated": "TEXT NOT NULL DEFAULT ''"}}
 PUBLIC = ("id", "filename", "file_type", "size", "status", "error", "warnings", "version", "embedding",
-          "chunk_count", "created", "updated", "file_hash", "parser_version")
+          "chunk_count", "created", "updated", "file_hash", "parser_version", "dated")
 STOPWORDS = set("a an and are as at be by do does did for from has have how i in is it of on or that the their "
                 "there this to was were what when where which who whom why will with".split())
 
@@ -124,6 +126,7 @@ class Store:
             db.enable_load_extension(False)
             db.create_function("split_unspaced", 1, split_unspaced, deterministic=True)
             db.execute("PRAGMA foreign_keys=ON")
+            db.execute("PRAGMA secure_delete=ON")  # overwrite deleted text in the file
             with db:  # commit, or roll back on error
                 yield db
         finally:
@@ -190,7 +193,7 @@ class Store:
             return [r["id"] for r in db.execute("SELECT id FROM documents WHERE status IN ('queued','processing')")]
 
     def publish(self, document_id: str, text: str, chunks: list[Chunk], warnings: list[str], parser_version: str,
-                signature: str | None, vectors: list[list[float]] | None) -> bool:
+                signature: str | None, vectors: list[list[float]] | None, dated: str = "") -> bool:
         """Swap in new content in one transaction. False if the document was deleted meanwhile."""
         with self._db() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -216,10 +219,10 @@ class Store:
             size = self.file_path(document_id, new or doc["file_hash"]).stat().st_size
             name = doc["pending_name"] or doc["filename"]
             db.execute("UPDATE documents SET status='ready',error=NULL,text=?,warnings=?,parser_version=?,embedding=?,"
-                       "chunk_count=?,updated=?,filename=?,file_type=?,size=?,file_hash=?,version=version+?,"
+                       "chunk_count=?,dated=?,updated=?,filename=?,file_type=?,size=?,file_hash=?,version=version+?,"
                        "pending_hash=NULL,pending_name=NULL WHERE id=?",
                        (text, json.dumps(warnings), parser_version, signature if vectors else None, len(chunks),
-                        time.time(), name, Path(name).suffix.lower(), size, new or doc["file_hash"], bool(new),
+                        dated, time.time(), name, Path(name).suffix.lower(), size, new or doc["file_hash"], bool(new),
                         document_id))
             self._changed(db, doc["owner"], document_id, "replaced" if new else None)
         if new:
@@ -263,7 +266,7 @@ class Store:
         self.raise_library_version(db, owner)
         if removed:
             db.execute("UPDATE documents SET replaced_at=? WHERE id=?", (self.library_version(db, owner), document_id))
-            db.execute("UPDATE turns SET response=NULL,removed=? WHERE owner=? AND response IS NOT NULL AND n IN"
+            db.execute("UPDATE turns SET response=NULL,standalone=question,removed=? WHERE owner=? AND response IS NOT NULL AND n IN"
                        " (SELECT turn FROM turn_documents WHERE document_id=?)", (removed, owner, document_id))
 
     def _clear(self, db, document_id: str):
@@ -374,10 +377,26 @@ class Store:
                               " WHERE owner=? AND id IN (SELECT value FROM json_each(?))", (owner, json.dumps(chunk_ids)))
             return {r["id"]: r["k"] for r in rows}
 
+    def documents_of(self, owner: str, chunk_ids: list[int]) -> dict[int, str]:
+        with self._db() as db:
+            rows = db.execute("SELECT id, document_id FROM chunks WHERE owner=? AND id IN (SELECT value FROM json_each(?))",
+                              (owner, json.dumps(chunk_ids)))
+            return {r["id"]: r["document_id"] for r in rows}
+
+    def chunk_ids(self, owner: str, document_id: str, longest: int) -> list[int]:
+        """A document's chunks in reading order. Empty if its text has more than longest characters."""
+        with self._db() as db:
+            db.execute("BEGIN")  # both reads see the same version
+            row = db.execute("SELECT length(text) n FROM documents WHERE id=? AND owner=?", (document_id, owner)).fetchone()
+            if row is None or row["n"] > longest:
+                return []
+            return [r["id"] for r in db.execute("SELECT id FROM chunks WHERE document_id=? AND owner=? ORDER BY start, idx",
+                                                (document_id, owner))]
+
     def hits(self, owner: str, chunk_ids: list[int]) -> list[Hit]:
         """Load chunks in the order given."""
         with self._db() as db:
-            rows = db.execute("SELECT c.*, d.filename FROM chunks c JOIN documents d ON d.id=c.document_id"
+            rows = db.execute("SELECT c.*, d.filename, d.dated FROM chunks c JOIN documents d ON d.id=c.document_id"
                               " WHERE c.owner=? AND c.id IN (SELECT value FROM json_each(?))",
                               (owner, json.dumps(chunk_ids))).fetchall()
             # Each text is read once: it can be 20 MB, and many hits can share it.
@@ -388,7 +407,7 @@ class Store:
                             if r["document_id"] == document_id and r["parent_start"] is not None}
         found = {r["id"]: Hit(r["id"], r["document_id"], r["filename"], r["text"], r["section"], r["page_start"],
                               r["page_end"], r["start"], r["end"], r["context"], r["content_hash"],
-                              parent_start=r["parent_start"], parent_end=r["parent_end"],
+                              parent_start=r["parent_start"], parent_end=r["parent_end"], dated=r["dated"],
                               parent_text=parents[r["id"]], parent_page_start=r["parent_page_start"],
                               parent_page_end=r["parent_page_end"]) for r in rows}
         return [found[i] for i in chunk_ids if i in found]
