@@ -8,18 +8,18 @@
  "ingestion": [
   {
    "files": "50 text files, 2,000 words each",
-   "seconds": 2.1,
+   "seconds": 2.3,
    "memory_mb": 111
   },
   {
    "files": "5 PDFs, 20 pages each",
-   "seconds": 3.0,
+   "seconds": 3.2,
    "memory_mb": 114
   },
   {
    "files": "1 text file, 20 MB",
-   "seconds": 4.6,
-   "memory_mb": 270
+   "seconds": 4.5,
+   "memory_mb": 459
   }
  ],
  "queries": [
@@ -29,10 +29,10 @@
    "users": 1,
    "requests": 150,
    "errors": 0,
-   "per_second": 93.0,
-   "p50_ms": 10.4,
-   "p95_ms": 13.6,
-   "memory_mb": 261
+   "per_second": 97.9,
+   "p50_ms": 10.1,
+   "p95_ms": 11.9,
+   "memory_mb": 262
   },
   {
    "chunks": 1000,
@@ -40,10 +40,10 @@
    "users": 8,
    "requests": 150,
    "errors": 0,
-   "per_second": 123.8,
-   "p50_ms": 61.3,
-   "p95_ms": 90.9,
-   "memory_mb": 299
+   "per_second": 126.6,
+   "p50_ms": 60.5,
+   "p95_ms": 101.5,
+   "memory_mb": 304
   },
   {
    "chunks": 1000,
@@ -51,43 +51,43 @@
    "users": 32,
    "requests": 150,
    "errors": 0,
-   "per_second": 84.2,
-   "p50_ms": 291.2,
-   "p95_ms": 882.1,
-   "memory_mb": 332
+   "per_second": 79.7,
+   "p50_ms": 299.9,
+   "p95_ms": 876.7,
+   "memory_mb": 330
   },
   {
    "chunks": 10000,
-   "database_mb": 217,
+   "database_mb": 216,
    "users": 1,
    "requests": 150,
    "errors": 0,
-   "per_second": 30.0,
-   "p50_ms": 31.5,
-   "p95_ms": 41.2,
-   "memory_mb": 332
+   "per_second": 36.0,
+   "p50_ms": 27.1,
+   "p95_ms": 34.0,
+   "memory_mb": 330
   },
   {
    "chunks": 10000,
-   "database_mb": 217,
+   "database_mb": 216,
    "users": 8,
    "requests": 150,
    "errors": 0,
-   "per_second": 48.3,
-   "p50_ms": 162.7,
-   "p95_ms": 226.9,
-   "memory_mb": 342
+   "per_second": 51.2,
+   "p50_ms": 152.8,
+   "p95_ms": 232.5,
+   "memory_mb": 343
   },
   {
    "chunks": 10000,
-   "database_mb": 217,
+   "database_mb": 216,
    "users": 32,
    "requests": 150,
    "errors": 0,
-   "per_second": 45.7,
-   "p50_ms": 684.5,
-   "p95_ms": 953.6,
-   "memory_mb": 405
+   "per_second": 45.1,
+   "p50_ms": 634.1,
+   "p95_ms": 1101.7,
+   "memory_mb": 368
   },
   {
    "chunks": 50000,
@@ -95,10 +95,10 @@
    "users": 1,
    "requests": 150,
    "errors": 0,
-   "per_second": 9.3,
-   "p50_ms": 98.8,
-   "p95_ms": 162.6,
-   "memory_mb": 405
+   "per_second": 10.4,
+   "p50_ms": 90.7,
+   "p95_ms": 137.4,
+   "memory_mb": 368
   },
   {
    "chunks": 50000,
@@ -106,10 +106,10 @@
    "users": 8,
    "requests": 150,
    "errors": 0,
-   "per_second": 12.7,
-   "p50_ms": 633.9,
-   "p95_ms": 716.3,
-   "memory_mb": 410
+   "per_second": 11.6,
+   "p50_ms": 664.7,
+   "p95_ms": 892.1,
+   "memory_mb": 376
   },
   {
    "chunks": 50000,
@@ -117,10 +117,10 @@
    "users": 32,
    "requests": 150,
    "errors": 0,
-   "per_second": 11.2,
-   "p50_ms": 3015.8,
-   "p95_ms": 3585.6,
-   "memory_mb": 454
+   "per_second": 10.9,
+   "p50_ms": 3053.8,
+   "p95_ms": 3581.3,
+   "memory_mb": 419
   }
  ],
  "memory_idle_mb": 62

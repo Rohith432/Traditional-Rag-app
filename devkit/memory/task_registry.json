@@ -87,7 +87,7 @@
   "tags": [
    "evaluation"
   ],
-  "status": "pending"
+  "status": "done"
  },
  {
   "id": "T05",
@@ -112,7 +112,7 @@
    "evaluation",
    "retrieval"
   ],
-  "status": "pending"
+  "status": "done"
  },
  {
   "id": "T06",
@@ -165,7 +165,7 @@
    "chunking",
    "retrieval"
   ],
-  "status": "pending"
+  "status": "done"
  },
  {
   "id": "T08",
@@ -319,7 +319,7 @@
   "tags": [
    "backend"
   ],
-  "status": "in_progress"
+  "status": "done"
  },
  {
   "id": "T15",
@@ -342,7 +342,7 @@
   "tags": [
    "evaluation"
   ],
-  "status": "pending"
+  "status": "done"
  },
  {
   "id": "T16",
@@ -370,7 +370,7 @@
    "security",
    "ingestion"
   ],
-  "status": "pending"
+  "status": "done"
  },
  {
   "id": "T17",
@@ -397,7 +397,7 @@
    "evaluation",
    "generation"
   ],
-  "status": "pending"
+  "status": "done"
  },
  {
   "id": "T18",
@@ -425,7 +425,7 @@
   "tags": [
    "frontend"
   ],
-  "status": "pending"
+  "status": "done"
  },
  {
   "id": "T19",
@@ -449,7 +449,7 @@
   "tags": [
    "security"
   ],
-  "status": "pending"
+  "status": "done"
  },
  {
   "id": "T20",
@@ -470,6 +470,31 @@
   "tags": [
    "evaluation"
   ],
-  "status": "pending"
+  "status": "done"
+ },
+ {
+  "id": "T21",
+  "objective": "Test with real models: E2, E4, E5, prompt injection, then confirm once on the test split",
+  "agent": "evaluation",
+  "kind": "evaluation",
+  "depends_on": [
+   "T05"
+  ],
+  "inputs": [
+   "docs/EXPERIMENTS.md",
+   "eval/run.py"
+  ],
+  "outputs": [
+   "docs/EXPERIMENTS.md"
+  ],
+  "acceptance": [
+   "Owner has chosen where it runs and supplied a key",
+   "Not run through GitHub"
+  ],
+  "tags": [
+   "evaluation"
+  ],
+  "status": "blocked",
+  "blocker": "waiting for the owner; real model tests are on hold"
  }
 ]

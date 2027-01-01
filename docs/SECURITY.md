@@ -2,14 +2,14 @@
 
 | Threat | Protection | Tested |
 |---|---|---|
-| Reading another user's documents | Every query filters by owner inside SQL, including vector search | Yes |
+| Reading another user's documents | Every query filters by owner inside SQL; each user has their own keyword index | Yes |
 | Use without a key | All data endpoints need a key, compared in constant time; the server will not start without keys unless `RAG_AUTH=off` | Yes |
 | Instructions hidden in a document | Document text goes only in the user message, inside tags with a random name; citations are checked in code | Structure only |
 | Script in a file, file name or answer | Uploaded HTML is never served as a page; the interface shows text only; strict content policy | Yes |
 | Malicious files | Type checked against content, size, page and unzip limits, no XML entities, conversion timeouts | Yes |
 | A file that hangs, crashes or fills memory | Each file is read in its own process with time, memory and output limits; only that document fails | Yes, on Linux |
 | Malware in a file | Optional scan with a program you choose, before the file is read | With stand-in scanners only |
-| Overuse | Per-user rate limit; upload size limit | Yes |
+| Overuse | Per-user rate limit on everything except viewing lists, details and files; uploads are refused by key and size before any of the file is read | Yes |
 | Leaked provider keys | Read from the environment, hidden in logs and errors | Yes |
 
 Audit entries record who did what and when, never the question text.

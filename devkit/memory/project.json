@@ -1,5 +1,5 @@
 {
- "phase": "Finishing the brief without real models",
+ "phase": "Everything that needs no real model is finished",
  "constraints": [
   "Runtime stays traditional RAG: query, retrieval, context, LLM, answer. No agentic, graph, corrective, self or adaptive RAG.",
   "Never fabricate a source, benchmark or token count. Label estimates.",
@@ -73,7 +73,15 @@
     "evaluation"
    ],
    "decision": "Retrieval metrics are computed in Python against labelled passages. RAGAS is a secondary check, never the gate."
+  },
+  {
+   "id": "ADR-9",
+   "tags": [
+    "ingestion",
+    "security"
+   ],
+   "decision": "Each file is parsed in a separate, limited process. PDFium crashed the server when two PDFs were read at once."
   }
  ],
- "next": "Integrate T05, T07, T14 to T20, then open a pull request for the owner."
+ "next": "T21 when the owner asks. First compare RRF k=10, weighted fusion and parent-child 512 with the defaults."
 }

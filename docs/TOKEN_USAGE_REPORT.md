@@ -12,7 +12,9 @@ no price, so **cost and cache rate are unknown**. The main session's own use is 
 | Evaluation | T04 | 178,857 | 17 | 9.4 min |
 | Research | T17 | 147,543 | 45 | 6.1 min |
 | Frontend | T18 | 169,677 | 30 | 9.0 min |
-| Review | T19 | REVIEW_TOKENS | REVIEW_CALLS | REVIEW_TIME |
+| Review | T19 | 174,255 | 22 | 9.2 min |
+
+The Retrieval and Security agents were resumed to fix what the review found. Their further use was not reported to us.
 
 ## Context trial
 
