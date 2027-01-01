@@ -67,7 +67,7 @@ function marker(place) {
 }
 
 const inline = (content, places) => content.map((x) => {
-  if (x.cite != null) return places.has(x.cite) ? marker(places.get(x.cite)) : `[${x.cite}]`;
+  if (x.cite != null) return places.has(x.cite) ? marker(places.get(x.cite)) : el("span", { className: "mark", textContent: `[${x.cite}]` });
   return x.bold ? el("strong", { textContent: x.text }) : x.text;
 });
 
@@ -113,7 +113,7 @@ function disagreement(d) {
 }
 
 /** Everything in an answer, in reading order. Empty parts are left out. */
-function answerParts({ human: h, machine: m }, question, askAgain) {
+function answerParts({ human: h, machine: m }, question, askAgain, askNext) {
   const places = new Map([...h.sources, ...h.also_read].map((p) => [p.number, p]));
   const passages = new Map(m.sources.map((s) => [s.number, s]));
   const note = (text) => el("p", { className: "note", dir: "auto", textContent: text });
@@ -129,6 +129,8 @@ function answerParts({ human: h, machine: m }, question, askAgain) {
     ...part("Where the documents disagree", h.disagreements.map(disagreement), "plain"),
     ...part("What the documents do not say", words(h.missing)),
     ...part("What to do next", words(h.next_steps)),
+    h.try_asking?.length > 0 && el("div", { className: "next" }, ...part("You could ask", h.try_asking.map((textContent) =>
+      el("li", {}, el("button", { type: "button", dir: "auto", textContent, onclick: () => askNext(textContent) }))), "plain")),
     ...(h.sources.length ? [el("h3", { className: "part", textContent: "Sources" }), ...boxes(h.sources)] : []),
     h.also_read.length > 0 && el("details", { className: "others" },
       el("summary", { textContent: `Other passages read (${h.also_read.length})` }), ...boxes(h.also_read)),
@@ -139,6 +141,79 @@ function answerParts({ human: h, machine: m }, question, askAgain) {
       copyButton("Copy text", () => h.plain_text),
       copyButton("Copy JSON", () => JSON.stringify({ ...m, debug: undefined }, null, 2))),
   ].filter(Boolean);
+}
+
+// ---------- the draft, while it is written ----------
+const pieces = (text) => text.replaceAll("`", "").split("**").flatMap((t, i) => t.split(/\[(\d{1,3})\]/)
+  .map((x, n) => (n % 2 ? { cite: Number(x) } : { text: x, bold: i % 2 === 1 }))).filter((x) => x.cite != null || x.text);
+
+/** The same blocks the server makes, from text that may stop anywhere. Markers that are not complete yet are held back. */
+function draftBlocks(text) {
+  const lines = text.split("\n"), out = [];
+  const end = (lines.pop() ?? "").replace(/\s*\[[\d, ]*$/, "").replace(/(^|[^*])\*$/, "$1");
+  if (!/^[\s#*•|:-]*(\d{1,3}[.)]?)?\s*$/.test(end)) lines.push(end);
+  let gap = true;
+  for (const line of lines) {
+    const last = out.at(-1), words = line.trim();
+    let m;
+    if (!words) { gap = true; continue; }
+    if (words.startsWith("|")) {
+      const cells = words.replace(/^\||\|$/g, "").split("|").map((c) => pieces(c.trim()));
+      if (last?.type !== "table" || gap) out.push({ type: "table", header: cells, rows: [] });
+      else if (!/^[|:\s-]+$/.test(words)) last.rows.push(cells);
+    } else if ((m = /^#{1,6}\s+(.*?)\s*#*$/.exec(words)) || (gap && (m = /^\*\*([^*]+)\*\*:?$/.exec(words)))) {
+      out.push({ type: "heading", content: pieces(m[1]) });
+    } else if ((m = /^(\s*)(?:[-*•]|(\d{1,3})[.)]) +(.*)$/.exec(line))) {
+      const level = Math.min(m[1].length >> 1, 3), number = m[2] ? Number(m[2]) : null, type = m[2] ? "steps" : "bullets";
+      const item = { level, number, content: pieces(m[3]) };
+      if (last?.items && (level || last.type === type)) last.items.push(item);
+      else out.push({ type, items: [{ ...item, level: 0 }] });
+    } else if (last?.items && (!gap || /^\s/.test(line))) last.items.at(-1).content.push({ text: " " }, ...pieces(words));
+    else if (last?.type === "paragraph" && !gap) last.content.push({ text: "\n" }, ...pieces(words));
+    else out.push({ type: "paragraph", content: pieces(words) });
+    gap = false;
+  }
+  return out;
+}
+
+/** Shown in place of the answer until it is ready. Nothing here is a live region, so it is not read out piece by piece. */
+function draftView(first) {
+  const status = el("p", { className: "muted", textContent: first }), body = el("div", { className: "answer" });
+  const node = el("div", { className: "draft" }, status, body);
+  let text = "", frame = 0, drawn = [], withheld = false;
+  const draw = () => { // only blocks that changed, so that a selection in the others stays
+    frame = 0;
+    if (!node.isConnected || withheld) return;
+    const next = draftBlocks(text), states = next.map((b) => JSON.stringify(b));
+    if (next.length) say("Draft, sources are checked at the end");
+    next.forEach((b, i) => {
+      if (states[i] === drawn[i]) return;
+      const made = block(b, new Map());
+      if (body.children[i]) body.children[i].replaceWith(made);
+      else body.append(made);
+    });
+    while (body.children.length > next.length) body.lastElementChild.remove();
+    drawn = states;
+  };
+  const say = (line) => { if (status.textContent !== line) status.textContent = line; };
+  return { node, say,
+    add(piece) { text += piece; frame ||= requestAnimationFrame(draw); },
+    // A document was deleted or replaced, and the draft may quote it.
+    withhold() { withheld = true; body.replaceChildren(); say("Writing the answer…"); } };
+}
+
+/** Changes an article without moving the line that is being read. */
+function keepPlace(article, change) {
+  const lines = () => [...article.querySelectorAll(".answer :is(p, h3, li, tr)")], key = (e) => e.textContent.replace(/[^\p{L}]/gu, "");
+  const top = (e) => e.getBoundingClientRect().top, title = article.querySelector("h2");
+  const before = lines(), at = before.findIndex((e) => e.getBoundingClientRect().bottom > 0);
+  if (!article.isConnected || at < 0 || top(before[at]) > innerHeight) return change();
+  const was = top(before[at]), words = key(before[at]), titleSeen = title.getBoundingClientRect().bottom > 0;
+  change();
+  const after = lines(), same = after.find((e) => key(e) === words) || after[at];
+  if (!same) return;
+  const moved = top(same) - was;
+  scrollBy({ top: titleSeen ? Math.min(moved, Math.max(0, top(title))) : moved, behavior: "instant" });
 }
 
 function copyButton(label, text) {
@@ -170,7 +245,7 @@ function steps(r, question, about) {
   const t = r.timings_ms || {}, d = r.debug || {}, found = r.sources || r.results || [];
   const item = (title, ...body) => el("li", {}, el("strong", { textContent: title }), " ", ...body);
   const more = (title, text) => text && el("details", {}, el("summary", { textContent: title }), el("pre", { textContent: text }));
-  const known = ["rerank", "generation", "total"];
+  const known = ["rerank", "first_text", "generation", "total"];
   const searches = Object.entries(t).filter(([k]) => !known.includes(k)).map(([k, v]) => `${TIMINGS[k] || k.replaceAll("_", " ")} ${v} ms`);
   const usage = r.usage || {};
   return el("details", { open: r.answer == null, className: "how" },
@@ -184,7 +259,7 @@ function steps(r, question, about) {
       item("Reranking", t.rerank == null ? "not used" : `${t.rerank} ms`),
       r.answer == null ? item("Results", plural(found.length, "passage"))
         : item("Sent to the model", plural(found.length, "passage"), more("Instructions", d.system_prompt), more("Passages and question", d.prompt)),
-      r.answer != null && item("Answer", [r.model, t.generation != null && `${t.generation} ms`, usage.input_tokens != null && `${usage.input_tokens} tokens in`,
+      r.answer != null && item("Answer", [r.model, t.first_text != null && `first words after ${t.first_text} ms`, t.generation != null && `${t.generation} ms`, usage.input_tokens != null && `${usage.input_tokens} tokens in`,
         usage.output_tokens != null && `${usage.output_tokens} tokens out`].filter(Boolean).join(", "), more("Before checks", d.raw_answer)),
       r.citations && item("Citations checked", r.citations.length ? `valid: ${r.citations.join(", ")}` : "none valid")));
 }

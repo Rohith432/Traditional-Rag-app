@@ -1,5 +1,5 @@
 {
- "phase": "Conversations, intent, prompts, caching and output schemas are built and reviewed",
+ "phase": "Streaming, better intent rules, a second look after the search, and Excel comments are built and reviewed",
  "constraints": [
   "Runtime stays traditional RAG: query, retrieval, context, LLM, answer. No agentic, graph, corrective, self or adaptive RAG.",
   "Never fabricate a source, benchmark or token count. Label estimates.",
@@ -114,6 +114,22 @@
     "generation"
    ],
    "decision": "Intent is found by rules. It may widen retrieval, limit a summary or comparison to clearly named documents, change the format, or skip the search for greetings and empty requests. When unsure, search everything with the defaults. The app asks back only when there is nothing to search for, or a summary names no document."
+  },
+  {
+   "id": "ADR-14",
+   "tags": [
+    "retrieval",
+    "generation"
+   ],
+   "decision": "After the one search, rules may change a plain question to a list or steps, use more passages of the same search, and suggest questions to tap. They never search again or call a model."
+  },
+  {
+   "id": "ADR-15",
+   "tags": [
+    "api",
+    "ui"
+   ],
+   "decision": "The draft is streamed and then replaced by the checked answer. The server finishes and saves the answer even if the reader leaves."
   }
  ],
  "next": "T21 when the owner asks. Compare prompt versions 1 and 2, and check follow-up completion with a small model."

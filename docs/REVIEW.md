@@ -157,3 +157,19 @@ from app.interfaces import *
 - PDFs with columns, rotation or right-to-left text, and the quality of text recognition.
 - Semantic chunking quality, rerankers, and whether the evaluation labels are correct.
 - Uncommitted work by others: `docs/PERFORMANCE.md` and edits to three other documents.
+
+## Third review: streaming, intent, second look and Excel comments
+
+An independent agent ran attacks on the finished code. All findings but V9 are fixed, with tests in `tests/integration/test_third_review.py`.
+
+| ID | Severity | Finding | Fix |
+|---|---|---|---|
+| V1 | High | "Answer in short" made a question a summary, so a long document was sampled instead of searched | Length alone counts only without a topic; a long document is searched when a topic is named |
+| V2 | High | Questions such as "Who should read this document?" were answered with "Which document should I summarise?" | Questions for one fact are never summaries |
+| V3 | High | A heading in a file could become a suggested question with instructions in it | Only short, plain names without order words are offered |
+| V4 | Medium | "Who owns the escalation process?" was answered as steps | Questions for one fact keep their form |
+| V5 | Medium | One user could take all 32 places for streamed answers | Four for each user, then status 429 |
+| V6 | Medium | One damaged comment position lost the whole workbook | Positions have a length limit |
+| V7 | Medium | A provider that only sent signs of life held a place without end | 300 seconds for one answer |
+| V8 | Low | Very large or many comments failed the file | Limits for one comment and for the workbook, with a warning |
+| V9 | Low | The draft can show a sentence that the checked answer then withdraws | Accepted: the page calls it a draft and replaces it |

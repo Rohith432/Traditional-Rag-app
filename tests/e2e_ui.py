@@ -61,12 +61,30 @@ SCRIPT = {"Compare annual": LIST_AND_TABLE, "How many days of sick leave": "Empl
 class ScriptedLLM(FakeLLM):
     """Completes follow-ups, and answers some questions from a script."""
 
+    def __init__(self):
+        super().__init__()
+        self.go, self.finish = threading.Event(), threading.Event()
+        self.go.set()
+        self.finish.set()
+
     def complete(self, system, user):
         if system.startswith("You complete follow-up questions"):
             return Completion(json.dumps({"topic_changed": False, "standalone": "How many days of sick leave?"}), 10, 10)
         done = super().complete(system, user)
         asked = user[-600:]  # after the sources
         return next((Completion(text, 100, 10) for words, text in SCRIPT.items() if words in asked), done)
+
+    def stream(self, system, user, on_text):
+        """The same answer in small pieces. Waits before the second table row, or the first word, for the test when it wants to look at the draft."""
+        done = self.complete(system, user)
+        pieces = [done.text[i:i + 7] for i in range(0, len(done.text), 7)]
+        for n, piece in enumerate(pieces):
+            if n == max(done.text.find("| Sick"), 0) // 7:
+                self.go.wait(20)
+            time.sleep(0.002)
+            on_text(piece)
+        self.finish.wait(20)
+        return done
 
 
 def pdf() -> bytes:
@@ -159,7 +177,7 @@ def check_open(page):
     tab.value.close()
     # Whatever the file is called, a type that could run script is never opened.
     for kind in ("text/html", "image/svg+xml"):
-        page.route("**/api/documents/*/file", lambda r, k=kind: r.fulfill(content_type=k, body="<svg/>"))
+        page.route("**/api/documents/*/file", lambda r, _, k=kind: r.fulfill(content_type=k, body="<svg/>"))
         button.click()
         expect(page.locator("#upload-note")).to_contain_text("cannot be opened here")
         page.unroute("**/api/documents/*/file")
@@ -185,10 +203,10 @@ def check_failures(page, llm, snap):
     expect(page.get_by_role("alert").filter(has_text="The model provider failed")).to_be_visible()
     expect(box).to_have_value("Will this fail?")
     llm.broken = False
-    page.route("**/api/ask", lambda r: r.abort())
+    page.route("**/api/ask/stream", lambda r: r.abort())
     page.locator("#send").click()
     expect(page.get_by_role("alert").filter(has_text="could not be reached")).to_be_visible()
-    page.unroute("**/api/ask")
+    page.unroute("**/api/ask/stream")
     failed = page.locator("#failed article")
     expect(failed).to_have_count(1)  # the same question again replaces its first failure
     box.fill("")
@@ -313,7 +331,7 @@ def conversations(page, llm, snap):
 
     # A follow-up in the same conversation keeps the document choice.
     page.get_by_role("combobox", name="Document", exact=True).select_option(label="handbook.md")
-    with page.expect_request("**/api/ask") as sent:
+    with page.expect_request("**/api/ask/stream") as sent:
         second = send(page, "And sick leave?")
     body = sent.value.post_data_json
     assert body["conversation_id"] not in (None, "new") and len(body["document_ids"]) == 1, body
@@ -329,7 +347,7 @@ def conversations(page, llm, snap):
     expect(answer.locator(".answer ol ul > li")).to_have_count(1)
     expect(answer.locator("thead th[scope=col]")).to_have_text(["Kind", "Days", "Carry over", "Certificate"])
     expect(answer.locator("tbody tr")).to_have_count(2)
-    expect(answer.locator("h3")).to_have_text([f"Leave {HOSTILE}", "Where the documents disagree", "What the documents do not say", "Sources"])
+    expect(answer.locator("h3")).to_have_text([f"Leave {HOSTILE}", "Where the documents disagree", "What the documents do not say", "You could ask", "Sources"])
     box = answer.locator(".scroller")
     assert box.evaluate("e => e.scrollWidth > e.clientWidth"), "the table should scroll in its own box"
     answer.locator("td .cite").first.click()
@@ -362,7 +380,7 @@ def conversations(page, llm, snap):
     expect(cached.get_by_text("earlier identical question")).to_be_visible()
     assert len(llm.calls) == calls, "the model was called for a saved answer"
     snap("cached")
-    with page.expect_request("**/api/ask") as sent:
+    with page.expect_request("**/api/ask/stream") as sent:
         cached.get_by_role("button", name="Ask again").click()
     assert sent.value.post_data_json["use_cache"] is False
     expect(page.locator("article")).to_have_count(2)
@@ -419,7 +437,7 @@ def conversations(page, llm, snap):
 
     # An answer that arrives after another conversation was started stays in its own.
     held = []
-    page.route("**/api/ask", held.append)
+    page.route("**/api/ask/stream", held.append)
     page.locator("#question").fill("What is the notice period?")
     page.locator("#send").click()
     page.get_by_role("button", name="New conversation").click()
@@ -428,11 +446,166 @@ def conversations(page, llm, snap):
         held[0].continue_()
     expect(page.locator("article")).to_have_count(0)
     expect(page.locator("#announce")).to_have_text("New conversation")
-    page.unroute("**/api/ask")
+    page.unroute("**/api/ask/stream")
     page.locator("#tab-saved").click()
     expect(rows.first).to_contain_text("What is the notice period?")
     rows.filter(has_text="Compare annual").locator(".title").click()
     expect(page.locator("article table")).to_have_count(1)
+
+
+def no_raw_marks(page, draft):
+    text = draft.inner_text()
+    assert not any(mark in text for mark in ("**", "##", "|", "MISSING", "CONFLICT")), text
+    assert draft.locator(".cite").count() == 0, "a citation that is not checked yet is a button"
+
+
+def drafts(page, llm, snap):
+    """The draft grows without moving the page or being read out, and the answer takes its place without a jump."""
+    page.set_viewport_size({"width": 390, "height": 760})
+    page.evaluate("""() => { window.said = []; new MutationObserver(() => said.push(document.querySelector('#announce').textContent))
+        .observe(document.querySelector('#announce'), { childList: true }); }""")
+    new_conversation(page)
+    llm.go.clear()
+    llm.finish.clear()
+    page.locator("#question").fill("Compare annual and sick leave, as a draft")
+    page.locator("#send").click()
+    article = page.locator("#thread article").last
+    draft = article.locator(".draft")
+    expect(draft).to_contain_text("Draft, sources are checked at the end")
+    expect(draft.locator("tbody tr")).to_have_count(1)
+    expect(draft.locator("strong").first).to_have_text("24 days")
+    no_raw_marks(page, draft)
+    check_width(page, "A draft")
+    assert article.locator("h2").evaluate("e => e.getBoundingClientRect().top") < 100, "the question is not at the top"
+    assert page.locator("article img").count() == 0, "a draft was rendered as HTML"
+    for scheme in ("dark", "light"):
+        page.emulate_media(color_scheme=scheme)
+        snap(f"draft-{scheme}")
+    page.mouse.move(190, 200)
+    page.mouse.wheel(0, 150)
+    page.wait_for_timeout(200)
+    place = page.evaluate("scrollY")
+    assert place > 0
+    llm.go.set()
+    expect(draft.locator("tbody tr")).to_have_count(2)
+    page.wait_for_timeout(200)
+    assert page.evaluate("scrollY") == place, "the page scrolled while text arrived"
+    no_raw_marks(page, draft)
+    line = "() => [...document.querySelectorAll('#thread .answer li')].at(-1).getBoundingClientRect().top"
+    before = page.evaluate(line)
+    llm.finish.set()
+    expect(article.get_by_role("button", name="Copy text")).to_be_visible()
+    expect(draft).to_have_count(0)
+    page.wait_for_timeout(200)
+    after = page.evaluate(line)
+    assert abs(after - before) < 12, f"the line being read moved from {before} to {after}"
+    said = [t for t in page.evaluate("said") if t]
+    said = said[said.index("New conversation") + 1:]
+    assert len(said) == 2 and said[0] == "Searching your documents…" and "answer" in said[1].lower(), said
+    for scheme in ("dark", "light"):
+        page.emulate_media(color_scheme=scheme)
+        snap(f"draft-done-{scheme}")
+
+    # A document deleted while the draft is shown takes the draft with it.
+    add_text(page, "kestrel.md", "# Kestrel\nThe Kestrel project ends in May.")
+    page.locator("#tab-ask").click()
+    llm.reply, kept = "The Kestrel project ends in May, **as planned** and as the board agreed [1].", llm.reply
+    llm.finish.clear()
+    page.locator("#question").fill("When does the Kestrel project end, and who agreed?")
+    page.locator("#send").click()
+    expect(draft).to_contain_text("ends in May")
+    delete_document(page, "kestrel.md")
+    page.locator("#tab-ask").click()
+    expect(draft).to_have_text("Writing the answer…")
+    llm.finish.set()
+    expect(article).to_contain_text("a document it used was deleted")
+    llm.reply = kept
+
+
+def suggestions(page, llm, snap):
+    """Questions to ask next. One tap asks in the same conversation, but not while an answer is written."""
+    long = "What does the handbook say about carrying over annual leave that was not taken before the end of the year?"
+
+    def offer(route):
+        text = route.fetch().text()
+        head, data = text[:text.rindex("data: ")], json.loads(text[text.rindex("data: ") + 6:])
+        data["human"]["try_asking"] = data["machine"]["suggestions"] = [long, f"Who approves leave? {HOSTILE}"]
+        route.fulfill(content_type="text/event-stream", body=f"{head}data: {json.dumps(data)}\n\n")
+    new_conversation(page)
+    page.route("**/api/ask/stream", offer)
+    answer = send(page, "How many days of annual leave, please?")
+    page.unroute("**/api/ask/stream")
+    expect(answer.locator(".next h3")).to_have_text("You could ask")
+    buttons = answer.locator(".next button")
+    expect(buttons).to_have_text([long, f"Who approves leave? {HOSTILE}"])
+    assert answer.evaluate("e => !!(e.querySelector('.next').compareDocumentPosition(e.querySelector('[data-source]')) & 4)")
+    check_width(page, "Suggestions")
+    check_targets(page, "Suggestions")
+    check_headings(page)
+    buttons.first.scroll_into_view_if_needed()
+    for scheme in ("dark", "light"):
+        page.emulate_media(color_scheme=scheme)
+        snap(f"suggestions-{scheme}")
+    mine = page.evaluate("sessionStorage.getItem('conversation')")
+    llm.finish.clear()
+    with page.expect_request("**/api/ask/stream") as sent:
+        buttons.first.focus()
+        page.keyboard.press("Enter")
+    assert sent.value.post_data_json["question"] == long and sent.value.post_data_json["conversation_id"] == mine
+    expect(page.locator("article")).to_have_count(2)
+    expect(page.locator("article h2").last).to_be_focused()
+    expect(buttons.first).to_be_hidden()  # only the newest answer offers them
+    page.evaluate("askNext('Too early?')")
+    expect(page.locator("#announce")).to_have_text("Wait for the current answer first.")
+    expect(page.locator("article")).to_have_count(2)
+    llm.finish.set()
+    expect(page.locator("article").last.get_by_role("button", name="Copy text")).to_be_visible()
+
+
+def broken_streams(page):
+    """Events split anywhere, a stream that stops, errors inside it, and a server without it."""
+    got = page.evaluate("""async () => {
+        const bytes = new TextEncoder().encode(': hi\\n\\nevent: text\\ndata: {"text":"é ✓ 😀"}\\n\\nevent: text\\r\\ndata: {"text":"b"}\\r\\n\\r\\nevent: done\\ndata: {}');
+        const out = [];
+        for (const size of [1, 2, 3, 5, 1000]) {
+            const body = new ReadableStream({ start(c) { for (let i = 0; i < bytes.length; i += size) c.enqueue(bytes.slice(i, i + size)); c.close(); } });
+            const found = [];
+            for await (const e of events(body)) found.push(e.name + ':' + e.data.text);
+            out.push(found.join());
+        }
+        return out; }""")
+    assert got == ["text:é ✓ 😀,text:b"] * 5, got
+    # Whatever the draft stops at, no marker is shown.
+    shown = page.evaluate("""text => Array.from({ length: text.length + 1 }, (_, i) =>
+        el('div', {}, ...draftBlocks(text.slice(0, i)).map((b) => block(b, new Map()))).textContent)""", LIST_AND_TABLE[:LIST_AND_TABLE.index("MISSING")])
+    bad = [t for t in shown if any(mark in t for mark in ("*", "#", "|", "--"))]
+    assert not bad, bad[:3]
+
+    new_conversation(page)
+    failed, box = page.locator("#failed article"), page.locator("#question")
+    piece = 'event: reading\ndata: {"passages": 2}\n\nevent: text\ndata: {"text": "Half an ans"}\n\n'
+    problem = json.dumps({"status": 404, "detail": "Conversation not found"})
+    for body, message in ((piece, "connection was lost"), (piece + "event: done\ndata: {\n\n", "connection was lost"),
+                          (piece + f"event: error\ndata: {problem}\n\n", "no longer exists")):
+        page.route("**/api/ask/stream", lambda r, _, b=body: r.fulfill(content_type="text/event-stream", body=b))
+        box.fill("How long is the notice period here?")
+        page.locator("#send").click()
+        expect(failed.get_by_role("alert")).to_contain_text(message)
+        expect(failed).to_have_count(1)
+        expect(failed).not_to_contain_text("Half an ans")
+        page.unroute("**/api/ask/stream")
+    failed.get_by_role("button", name="Try again").click()
+    expect(page.locator("#thread article").last.get_by_role("button", name="Copy text")).to_be_visible()
+
+    for status, headers in ((404, {"content-type": "text/html"}), (405, {"content-type": "application/problem+json"})):
+        page.reload()
+        expect(page.locator("#thread article").first).to_be_visible()
+        page.route("**/api/ask/stream", lambda r, _, s=status, h=headers: r.fulfill(status=s, headers=h, body="{}"))
+        with page.expect_request("**/api/ask"):
+            send(page, f"How many days of annual leave? Without streams, {status}")
+        page.unroute("**/api/ask/stream")
+    page.reload()  # this page has given up on streams
+    expect(page.locator("#thread article").first).to_be_visible()
 
 
 def removed_answers(page, snap):
@@ -468,7 +641,7 @@ def delete_document(page, name):
 
 def asked_again(page):
     """What the last Ask again button sends."""
-    with page.expect_request("**/api/ask") as sent:
+    with page.expect_request("**/api/ask/stream") as sent:
         page.locator("article").last.get_by_role("button", name="Ask again").click()
     return sent.value.post_data_json
 
@@ -480,7 +653,7 @@ def failures_after_leaving(page, snap):
     send(page, "What is the leave policy?")
     mine = page.evaluate("sessionStorage.getItem('conversation')")
     held, failed, box = [], page.locator("#failed article"), page.locator("#question")
-    page.route("**/api/ask", held.append)
+    page.route("**/api/ask/stream", held.append)
     box.fill("And sick leave?")
     page.locator("#send").click()
     page.get_by_role("button", name="New conversation").click()
@@ -501,10 +674,10 @@ def failures_after_leaving(page, snap):
     page.locator("#tab-docs").click()
     held.pop().abort()
     expect(page.locator("#upload-note")).to_contain_text('"And sick leave?" failed')
-    page.unroute("**/api/ask")
+    page.unroute("**/api/ask/stream")
     page.locator("#tab-ask").click()
     page.get_by_role("button", name="New conversation").click()
-    with page.expect_request("**/api/ask") as sent:
+    with page.expect_request("**/api/ask/stream") as sent:
         failed.get_by_role("button", name="Try again").click()
     assert sent.value.post_data_json["conversation_id"] == mine, "the follow-up left its conversation"
     expect(page.locator("#thread article")).to_have_count(2)
@@ -547,7 +720,7 @@ def deleted_while_writing(page):
     page.locator("#tab-ask").click()
     page.get_by_role("button", name="New conversation").click()
     held = []
-    page.route("**/api/ask", lambda r: held.append((r, r.fetch())))
+    page.route("**/api/ask/stream", lambda r: held.append((r, r.fetch())))
     page.locator("#question").fill("When does the Kestrel project end?")
     page.locator("#send").click()
     delete_document(page, "secret.md")
@@ -557,7 +730,7 @@ def deleted_while_writing(page):
     route.fulfill(response=response)
     expect(page.locator("article").last).to_contain_text("a document it used was deleted")
     assert "ends in May" not in page.content(), "the deleted text is on the page"
-    page.unroute("**/api/ask")
+    page.unroute("**/api/ask/stream")
 
 
 def steps_and_direction(page, snap):
@@ -628,6 +801,13 @@ def main(chromium=None, shots=None):
             check_width(page, "Search results")
             page.set_viewport_size({"width": 375, "height": 760})
             conversations(page, llm, snap)
+            drafts(page, llm, snap)
+            suggestions(page, llm, snap)
+            broken_streams(page)
+            page.emulate_media(color_scheme="dark")
+            page.locator("#tab-saved").click()
+            page.locator("#talks .title", has_text="Compare annual and sick leave").last.click()
+            expect(page.locator("article table")).to_have_count(1)
             page.set_viewport_size({"width": 1280, "height": 800})
             expect(page.locator("#saved")).to_be_visible()
             expect(page.locator("#tab-saved")).to_be_hidden()

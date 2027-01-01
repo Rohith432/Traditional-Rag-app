@@ -19,7 +19,7 @@ from app.ingestion.numbering import Numbering
 from app.ingestion.pictures import SECONDS, OcrError, Pictures, recognise
 from app.interfaces import Block, Parsed
 
-VERSION = "4"
+VERSION = "5"
 CODE = {".py", ".js", ".ts", ".tsx", ".jsx", ".java", ".go", ".rs", ".c", ".h", ".cpp", ".cs", ".rb", ".php",
         ".sh", ".sql", ".yaml", ".yml", ".toml", ".kt", ".swift", ".css"}
 IMAGES = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".webp"}
@@ -813,12 +813,14 @@ def _pptx(data: bytes, languages: str) -> Parsed:
 
 def _xlsx(data: bytes, languages: str) -> Parsed:
     from openpyxl import load_workbook
-    blocks, warnings, pictures = [], [], Pictures(languages)
+    blocks, warnings, pictures, room = [], [], Pictures(languages), [ALL_COMMENTS]
     book = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
     try:
         for sheet in book.worksheets:
             sheet.reset_dimensions()  # the size written in the file can be wrong, and cells outside it would be lost
             unsaved, used, rows = _unsaved_formulas(data, sheet._worksheet_path), [], []
+            comments = _comments(data, sheet._worksheet_path, f"Sheet: {sheet.title}", warnings, room)
+            beside = dict.fromkeys((cell for cell, _, _ in comments), "")  # what each commented cell shows
             for cells in sheet.iter_rows():
                 row = []
                 for c in cells:
@@ -827,6 +829,8 @@ def _xlsx(data: bytes, languages: str) -> Parsed:
                         value = unsaved[c.row, c.column]
                         used.append(c.coordinate)
                     row.append(value if value is None or isinstance(value, str) else _shown(value, c.number_format))
+                    if beside and row[-1] is not None and c.coordinate in beside:
+                        beside[c.coordinate] = " ".join(str(row[-1]).split())
                 while row and row[-1] is None:
                     row.pop()
                 if not row:
@@ -840,26 +844,97 @@ def _xlsx(data: bytes, languages: str) -> Parsed:
                                 "formula itself was kept. Open and save the file in Excel, then upload it again")
             if t := _table(rows, section=f"Sheet: {sheet.title}"):
                 blocks.append(t)
+            for cell, author, text in comments:
+                value = beside[cell][:100]
+                blocks.append(Block(f"Comment on cell {cell[:12]}{f' ({value})' if value else ''}"
+                                    f"{f' by {author}' if author else ''}: {text}", section=f"Sheet: {sheet.title}"))
             blocks += _sheet_drawing(data, sheet._worksheet_path, f"Sheet: {sheet.title}", pictures, warnings)
     finally:
         book.close()
-    with zipfile.ZipFile(io.BytesIO(data)) as z:
-        if any(re.match(r"xl/(comments|threadedComments)", n) for n in z.namelist()):
-            warnings.append("Comments on cells were not read")
     return Parsed(blocks, warnings + pictures.warnings())
+
+
+def _links(z, source: str) -> dict[str, tuple[str, str, bool]]:
+    """What a part of an Office file refers to: {id: (type, path, outside the file)}."""
+    from defusedxml import ElementTree
+    folder, _, name = source.rpartition("/")
+    rels = f"{folder}/_rels/{name}.rels"
+    if rels not in z.namelist():
+        return {}
+    return {r.get("Id"): (r.get("Type", ""), posixpath.normpath(posixpath.join("/" + folder, r.get("Target", "")))[1:],
+                          r.get("TargetMode") == "External") for r in ElementTree.fromstring(z.read(rels))}
+
+
+COMMENT_CHARS, ALL_COMMENTS = 32_767, 2_000_000  # in one comment, which is what a cell can hold, and in a workbook
+
+
+def _comments(data: bytes, path: str, section: str, warnings: list[str], room: list[int]) -> list[tuple[str, str, str]]:
+    """Notes and comment threads of a sheet as (cell, author, text), row by row. room is what the workbook has left."""
+    from defusedxml.ElementTree import iterparse
+    notes, threads, people = [], {}, {}
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        try:
+            parts = [(kind, part) for kind, part, outside in _links(z, path.lstrip("/")).values()
+                     if kind.endswith(("/comments", "/threadedComment")) and not outside]
+        except Exception:  # noqa: BLE001 - the cells can still be read
+            warnings.append(f"{section}: comments could not be read")
+            return []
+        if any(kind.endswith("/threadedComment") for kind, _ in parts):
+            parts += [("", n) for n in z.namelist() if n.startswith("xl/persons/") and n.endswith(".xml")]
+        for _, part in parts if room[0] > 0 else ():
+            authors, count = {}, 0
+            try:
+                with z.open(part) as f:
+                    for _, el in iterparse(f):
+                        tag = _tag(el)
+                        if tag == "author":
+                            authors[str(len(authors))] = " ".join((el.text or "").split())
+                        elif tag == "person":
+                            people[el.get("id")] = " ".join(el.get("displayName", "").split())
+                        elif tag in ("comment", "threadedComment"):
+                            count += 1
+                            if count > MAX_ROWS:
+                                warnings.append(f"{section}: only the first {MAX_ROWS} comments were read")
+                                break
+                            body, cell = _child(el, "text"), el.get("ref", "")
+                            text = "" if body is None else body.text or "" if tag == "threadedComment" else "".join(
+                                t.text or "" for r in body if _tag(r) != "rPh" for t in (r, *r) if _tag(t) == "t")
+                            if len(text) > COMMENT_CHARS:
+                                text = text[:COMMENT_CHARS]
+                                warnings.append(f"{section}: a comment was too long, and only its start was read")
+                            room[0] -= len(text) + 50  # even an empty one costs time
+                            if room[0] < 0:
+                                warnings.append(f"{section}: there are too many comments, so some were not read")
+                                break
+                            if body is not None and tag == "comment":
+                                notes.append((cell, authors.get(el.get("authorId"), ""), text))
+                            elif body is not None:
+                                thread = threads.setdefault(el.get("parentId") or el.get("id") or cell, [])
+                                thread.insert(len(thread) if el.get("parentId") else 0,
+                                              (cell, el.get("personId"), text.strip()))
+                            el.clear()
+            except Exception:  # noqa: BLE001 - keep what was read before the damage
+                warnings.append(f"{section}: some comments or their authors could not be read")
+    out, threaded = [], {thread[0][0] for thread in threads.values()}
+    for (cell, person, text), *replies in threads.values():
+        lines = [text] + [f"Reply{f' by {people[p]}' if people.get(p) else ''}: {t}" for _, p, t in replies if t]
+        out.append((cell, people.get(person, ""), "\n".join(lines)))
+    for cell, author, text in notes:
+        if author.startswith("tc="):  # a copy of a thread, for older versions of Excel
+            if cell in threaded:
+                continue
+            author, text = "", re.sub(r"^[^\n]*:\n", "", text.split("\n\n", 2)[-1])
+        out.append((cell, author, text.strip().removeprefix(f"{author}:").strip()))
+
+    def place(comment):
+        m = re.match(r"([A-Z]{1,3})(\d{1,7})$", comment[0])
+        return (int(m[2]), len(m[1]), m[1]) if m else (0, 0, "")
+    return sorted((c for c in out if c[2]), key=place)
 
 
 def _sheet_drawing(data: bytes, path: str, section: str, pictures: Pictures, warnings: list[str]) -> list[Block]:
     """Text boxes and pictures that lie on top of a sheet."""
     from defusedxml import ElementTree
-
-    def links(z, source: str) -> dict[str, tuple[str, str, bool]]:
-        folder, _, name = source.rpartition("/")
-        rels = f"{folder}/_rels/{name}.rels"
-        if rels not in z.namelist():
-            return {}
-        return {r.get("Id"): (r.get("Type", ""), posixpath.normpath(posixpath.join("/" + folder, r.get("Target", "")))[1:],
-                              r.get("TargetMode") == "External") for r in ElementTree.fromstring(z.read(rels))}
 
     def shown(el):  # not the older copy of a shape that has two versions
         yield el
@@ -869,10 +944,10 @@ def _sheet_drawing(data: bytes, path: str, section: str, pictures: Pictures, war
     blocks = []
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as z:
-            for kind, drawing, _ in links(z, path.lstrip("/")).values():
+            for kind, drawing, _ in _links(z, path.lstrip("/")).values():
                 if not kind.endswith("/drawing"):
                     continue
-                targets = links(z, drawing)
+                targets = _links(z, drawing)
                 for el in shown(ElementTree.fromstring(z.read(drawing))):
                     if _tag(el) == "sp" and (lines := _paragraphs(el)):
                         blocks.append(Block("\n".join(lines), section=section))

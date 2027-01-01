@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 
 from app.query.names import KIND
+from app.query.phrases import REQUEST_WORDS, loose_intent, normal
 from app.query.words import QUOTED, clean, content, unquoted
 
 GREETING = (r"hi+|hello+|hey+|hiya|greetings|good (?:morning|afternoon|evening|night|day)|namaste|नमस्ते|नमस्कार|hola|bonjour|"
@@ -11,17 +12,17 @@ GREETING = (r"hi+|hello+|hey+|hiya|greetings|good (?:morning|afternoon|evening|n
             r"bye|goodbye|good bye|see (?:you|ya)(?: later| soon| tomorrow)?|take care|"
             r"have a (?:nice|good|great|lovely) (?:day|evening|weekend|one)|how are you(?: doing)?(?: today)?")
 POLITE = (r"there|everyone|all|team|mate|so much|very much|a lot|a (?:million|ton)|again|ok|okay|great|perfect|awesome|cool|nice|"
-          r"excellent|wonderful|and|you too|for now|for (?:that|this|everything|(?:all )?(?:your|the) help)|"
+          r"excellent|wonderful|and|you too|for now|that'?s (?:all|it)(?: for (?:today|now))?|for (?:that|this|everything|(?:all )?(?:your|the) help)|"
           r"that(?: i|')s (?:great|perfect|helpful|all|very helpful)|that helps|that was (?:very )?helpful|much appreciated")
 SMALL_TALK = re.compile(rf"(?:(?:{POLITE}) )*(?:{GREETING})(?: (?:{GREETING}|{POLITE}))*", re.I)
 ACKNOWLEDGED = re.compile(r"(?:(?:ok|okay|great|perfect|awesome|cool|nice|excellent|wonderful|yes|no|yeah|yep|nope|sure|got it|i see|"
                           r"alright|right|understood|hmm+|that helps|that(?: i|')s (?:great|perfect|helpful))(?: |$))+", re.I)
 # The only other messages that are not searched. Anything else may be about the documents, however short it is.
 EMPTY = re.compile(
-    r"(?:(?:please|can you|could you) )?(?:tell me more|(?:say |show )?more|(?:give me |i need |i want )?(?:some )?more (?:details?|info(?:rmation)?)|"
+    r"(?:(?:please|can you|could you) )?(?:tell me more(?: about (?:it|this|that|them|these|those))?|(?:say |show )?more|(?:give me |i need |i want )?(?:some )?more (?:details?|info(?:rmation)?)|"
     r"(?:more )?details|go on|continue|carry on|elaborate|explain(?: (?:it|this|that))?(?: (?:more|further|again))?|help(?: me)?|"
-    r"why(?: not)?|how(?: so| come)?|when|where|who|what|which(?: one)?|really|(?:what|how) about (?:it|this|that)|"
-    r"what else|anything else|for example|such as|like what|(?:give me )?an example|what can you do)(?: please)?", re.I)
+    r"why(?: not)?|how(?: so| come)?|when|where|who|what|which(?: one)?|really|(?:what|how) about (?:it|this|that|them|(?:the )?(?:other|others|rest|last|next)(?: ones?)?)|"
+    r"what else|anything else|for example|such as|like what|(?:and |so )?then(?: what)?|(?:hmm+ )?(?:no )?not (?:that|this|it)(?: one)?(?: the (?:previous|other|last|first|second)(?: one)?)?|the (?:previous|other) one|(?:give me )?an example|what can you do)(?: please)?", re.I)
 
 ASK = (r"(?:(?:so|ok|okay|and|now|hi|hello|hey|please|kindly|can you|could you|would you|will you|i want(?: you)? to|i need(?: you)? to|"
        r"i would like(?: you)? to|i'd like(?: you)? to|help me|let's),? )*")
@@ -60,7 +61,7 @@ LIST = re.compile(
 
 PERSON = r"(?:i|we|you|one|someone|people|staff|an? \w+|employees|customers|users|members|managers|contractors|visitors|students)"
 HOW_TO = re.compile(
-    rf"^{ASK}(?:how to\b|how (?:do|can|should|could|would|must|shall) {PERSON}\b|(?:explain|show me|tell me|describe|know|learn) how (?:to|i|we|you)\b"
+    rf"^{ASK}(?:how to\b|how (?:do|can|should|could|would|must|shall) {PERSON}\b(?! (?:know|tell|feel)\b)|(?:explain|show me|tell me|describe|know|learn) how (?:to|i|we|you)\b"
     r"|what(?:'s| is| are) the (?:\w+ )?(?:steps?|process|procedure|instructions?|way) (?:to|for|of)\b|(?:steps|instructions) (?:to|for)\b"
     r"|(?:walk|guide|talk) (?:me|us) through\b|what (?:do|should|must) (?:i|we) do (?:to|if|when)\b)", re.I)
 
@@ -75,7 +76,7 @@ def is_acknowledgement(question: str) -> bool:
 
 def intent_of(question: str) -> str:
     """question has § in place of file names, as names.mask() writes it."""
-    text = unquoted(question).strip()
+    text = normal(unquoted(clean(question)).strip())
     if is_small_talk(question):
         return "small_talk"
     compares = bool(COMPARISON.search(_without_names(text)))
@@ -87,7 +88,12 @@ def intent_of(question: str) -> str:
         return "list"
     if HOW_TO.match(text):
         return "how_to"
-    return "unclear" if nothing_to_search(question) else "fact"
+    if nothing_to_search(question):
+        return "unclear"
+    found = loose_intent(_without_names(text))
+    if found == "summary?":
+        found = "" if summary_topic(text) else "summary"
+    return found or "fact"
 
 
 def nothing_to_search(question: str) -> bool:
@@ -104,7 +110,7 @@ def summary_topic(question: str) -> bool:
     """Whether a summary names something to search for, as in 'summarise our leave rules'. A file name does not count."""
     text = FILE.sub(" ", clean(question))
     text = re.sub(rf"^{ASK}", "", text, flags=re.I)
-    for pattern in (SUMMARY_WORDS, LENGTH, KINDS):
+    for pattern in (SUMMARY_WORDS, LENGTH, KINDS, REQUEST_WORDS):
         text = pattern.sub(" ", text)
     return bool(content(text.replace("§", " ")))
 
