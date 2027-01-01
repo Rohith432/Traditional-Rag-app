@@ -167,3 +167,19 @@ def test_audit_has_no_question_text(api, tmp_path):
     api.ask("my private question about cats")
     rows = sqlite3.connect(tmp_path / "rag.db").execute("SELECT action, detail FROM audit").fetchall()
     assert {"upload", "ask"} <= {r[0] for r in rows} and "private" not in json.dumps(rows)
+
+
+def test_hindi_keyword_search_matches_whole_words(api):
+    api.add("a.txt", "कैंटीन दोपहर में खुलती है।")
+    api.add("b.txt", "गोदाम का दरवाज़ा बंद है।")
+    hits = api.call("POST", "/search", json={"question": "कैंटीन", "mode": "keyword"}).json()["results"]
+    assert [h["filename"] for h in hits] == ["a.txt"]
+
+
+def test_old_keyword_index_is_rebuilt(make_api, tmp_path):
+    make_api().add("policy.md", LEAVE)
+    db = sqlite3.connect(tmp_path / "rag.db")
+    db.executescript("DROP TABLE chunks_fts; CREATE VIRTUAL TABLE chunks_fts USING fts5(search_text, tokenize='porter unicode61')")
+    db.close()
+    r = make_api().call("POST", "/search", json={"question": "travel approval", "mode": "keyword"}).json()["results"]
+    assert "manager approval" in r[0]["text"]

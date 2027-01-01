@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 import secrets
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from app.chunking.chunkers import count_tokens
 from app.interfaces import LLM, Completion, Hit
@@ -39,26 +39,53 @@ def location(h: Hit) -> str:
     return ", ".join(filter(None, (h.filename, page, h.section)))
 
 
+def _group(h: Hit) -> tuple:
+    """Hits with the same group show the model the same text."""
+    return (h.document_id, h.parent_start, h.parent_end) if h.parent_text else (id(h),)
+
+
 def select(hits: list[Hit], budget: int) -> list[Hit]:
-    """Best-first until the token budget is full. The top hit always fits by chunk size."""
-    out, used = [], 0
+    """Best-first until the token budget is full. A shared parent is paid for once, and a parent that does not
+    fit gives way to the matched passage alone, so the top hit always fits by chunk size."""
+    out, used, paid = [], 0, set()
     for h in hits:
-        cost = count_tokens(h.text) + count_tokens(h.context) + 30
+        extra = count_tokens(h.context) + 30
+        cost = extra + (0 if _group(h) in paid else count_tokens(h.parent_text or h.text))
+        if h.parent_text and used + cost > budget and _group(h) not in paid:
+            h = replace(h, parent_text="")
+            cost = extra + count_tokens(h.text)
         if out and used + cost > budget:
             break
         out.append(h)
         used += cost
+        paid.add(_group(h))
     return out
 
 
 def build_prompt(question: str, hits: list[Hit]) -> str:
     tag = f"source-{secrets.token_hex(4)}"  # unguessable, so a document cannot close its own tag
-    parts = []
+    groups: dict[tuple, list[tuple[int, Hit]]] = {}
     for n, h in enumerate(hits, 1):
-        where = re.sub(r"[<>\"\n]", " ", location(h))
+        groups.setdefault(_group(h), []).append((n, h))
+    parts = []
+    for members in groups.values():
+        h = members[0][1]
+        text, where = h.parent_text or h.text, _attribute(location(h))
+        if len(members) > 1:  # mark where each matched passage starts, so each keeps its own number
+            where = _attribute(location(replace(h, page_start=None)))
+            for n, m in sorted(members, key=lambda p: -p[1].start):
+                at = m.start - m.parent_start
+                text = f'{text[:at]}<{tag}-passage number="{n}" from="{_attribute(location(m))}"/>{text[at:]}'
+        numbers = ", ".join(str(n) for n, _ in members)
         header = h.context[len(h.section):].strip() if h.context.startswith(h.section) else h.context
-        parts.append(f'<{tag} number="{n}" from="{where}">\n{header + chr(10) if header else ""}{h.text}\n</{tag}>')
+        parts.append(f'<{tag} number="{numbers}" from="{where}">\n{header + chr(10) if header else ""}{text}\n</{tag}>')
+    if len(groups) < len(hits):
+        parts.append("Where a source has several numbered passages, cite the number of the passage you used.")
     return "\n\n".join(parts) + f"\n\nQuestion: {question}"
+
+
+def _attribute(text: str) -> str:
+    return re.sub(r"[<>\"\n]", " ", text)
 
 
 def check(text: str, sources: list[Hit]) -> tuple[str, list[int], list[str]]:
@@ -78,7 +105,7 @@ def check(text: str, sources: list[Hit]) -> tuple[str, list[int], list[str]]:
     text = CITATION.sub(fix, text)
     if bad:
         warnings.append("The model cited a source that does not exist; that citation was removed")
-    evidence = " ".join(f"{sources[n - 1].text} {location(sources[n - 1])}" for n in cited)
+    evidence = " ".join(f"{h.parent_text or h.text} {location(h)} {h.context}" for h in (sources[n - 1] for n in cited))
     missing = _numbers(CITATION.sub("", text)) - _numbers(evidence)
     if cited and missing:
         warnings.append("Not found in the cited text, so check them: " + ", ".join(sorted(missing)[:8]))

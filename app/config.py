@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -39,9 +40,11 @@ class Settings:
     parent_tokens: int = 1536
     semantic_percentile: int = 90
     fusion: str = "rrf"  # rrf | weighted
+    rrf_k: int = 60  # lower values favour the top of each list
     fusion_weight: float = 0.5  # share given to vector search when weighted
     parse_timeout: int = 120  # seconds
     parse_memory_mb: int = 2048
+    ocr_languages: str = "eng"  # Tesseract codes joined with +, such as eng+hin
     malware_scan_command: str = ""  # run with the file path added; exit code 1 means infected
     candidates: int = 30
     top_k: int = 6
@@ -78,7 +81,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         ints = {k: int(env[k.upper()]) for k in
                 ("max_upload_mb", "max_pages", "chunk_tokens", "chunk_overlap", "candidates", "top_k",
                  "context_tokens", "requests_per_minute", "parent_tokens", "semantic_percentile", "parse_timeout",
-                 "parse_memory_mb") if env.get(k.upper())}
+                 "parse_memory_mb", "rrf_k") if env.get(k.upper())}
         similarity = float(env.get("MIN_SIMILARITY") or 0)
         weight = float(env.get("FUSION_WEIGHT") or 0.5)
     except ValueError as e:
@@ -103,13 +106,15 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         users=users, auth=auth, data_dir=Path(env.get("DATA_DIR", "data")),
         chunk_strategy=env.get("CHUNK_STRATEGY", "recursive"), min_similarity=similarity,
         fusion=env.get("FUSION", "rrf"), fusion_weight=weight,
-        malware_scan_command=env.get("MALWARE_SCAN_COMMAND", ""), **ints)
+        ocr_languages=env.get("OCR_LANGUAGES") or "eng", malware_scan_command=env.get("MALWARE_SCAN_COMMAND", ""), **ints)
     if s.chunk_overlap >= s.chunk_tokens // 2:
         raise ConfigError("CHUNK_OVERLAP must be less than half of CHUNK_TOKENS")
     if s.chunk_strategy not in ("recursive", "fixed", "semantic", "parent_child"):
         raise ConfigError("CHUNK_STRATEGY must be recursive, fixed, semantic or parent_child")
     if s.chunk_strategy == "semantic" and not s.embedding:
         raise ConfigError("CHUNK_STRATEGY=semantic needs an embedding model")
+    if not re.fullmatch(r"\w+(\+\w+)*", s.ocr_languages):
+        raise ConfigError("OCR_LANGUAGES must be Tesseract codes joined with +, such as eng+hin")
     if s.fusion not in ("rrf", "weighted") or not 0 <= s.fusion_weight <= 1:
         raise ConfigError("FUSION must be rrf or weighted, with FUSION_WEIGHT from 0 to 1")
     if not 1 <= s.semantic_percentile <= 99 or s.parent_tokens <= s.chunk_tokens:

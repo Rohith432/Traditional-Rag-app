@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from app.chunking.chunkers import chunk_blocks
 from app.config import Settings
-from app.ingestion import parsers
+from app.ingestion import parsers, sandbox
 from app.interfaces import Embedder, ProviderError
 from app.storage.sqlite import Store, sha
 
@@ -42,8 +42,10 @@ class Ingestor:
 
     def _process(self, doc: dict, data: bytes):
         s, name = self.settings, doc["pending_name"] or doc["filename"]
-        parsed = parsers.parse(name, data, s.max_pages)
-        text, chunks = chunk_blocks(parsed.blocks, s.chunk_tokens, s.chunk_overlap, s.chunk_strategy)
+        parsed = sandbox.parse(name, data, s)
+        text, chunks = chunk_blocks(parsed.blocks, s.chunk_tokens, s.chunk_overlap, s.chunk_strategy,
+                                    s.parent_tokens, s.semantic_percentile,
+                                    self.embedder and (lambda texts: self.embedder.embed(texts, "document")))
         vectors = signature = None
         if self.embedder:
             signature = self.embedder.signature

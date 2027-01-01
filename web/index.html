@@ -16,6 +16,8 @@
   </nav>
 </header>
 
+<p id="announce" class="sr" role="status"></p>
+
 <form id="login" hidden>
   <label for="key">Access key</label>
   <input id="key" type="password" autocomplete="current-password" required>
@@ -24,14 +26,22 @@
 </form>
 
 <main id="ask" hidden>
-  <section id="thread" aria-live="polite"></section>
+  <section id="thread" aria-label="Questions and results"></section>
   <p id="empty" class="muted"></p>
   <form id="ask-form">
-    <label for="question" class="sr">Question</label>
-    <textarea id="question" rows="2" maxlength="2000" placeholder="Ask a question about your documents" required></textarea>
     <div class="row">
-      <label class="select"><span class="sr">Search in</span><select id="scope"><option value="">All documents</option></select></label>
+      <fieldset id="modes">
+        <legend class="sr">What to do</legend>
+        <label><input type="radio" name="mode" value="ask" checked> Ask</label>
+        <label><input type="radio" name="mode" value="search"> Search</label>
+      </fieldset>
       <label class="check"><input type="checkbox" id="debug"> Show steps</label>
+    </div>
+    <label for="question" class="sr" id="question-label">Question</label>
+    <textarea id="question" rows="2" maxlength="2000" required></textarea>
+    <div class="row">
+      <label class="select"><span class="sr">File type</span><select id="type"><option value="">All types</option></select></label>
+      <label class="select wide"><span class="sr">Document</span><select id="scope"><option value="">All documents</option></select></label>
       <button class="primary" id="send">Ask</button>
     </div>
   </form>
@@ -43,11 +53,11 @@
     <strong>Add files</strong>
     <span class="muted" id="limits"></span>
   </label>
-  <p id="upload-note" role="status"></p>
+  <p id="upload-note" tabindex="-1"></p>
   <ul id="list"></ul>
 </main>
 
-<dialog id="confirm"><form method="dialog">
+<dialog id="confirm" aria-labelledby="confirm-text"><form method="dialog">
   <p id="confirm-text"></p>
   <div class="row"><button value="no">Keep it</button><button value="yes" class="danger">Delete</button></div>
 </form></dialog>

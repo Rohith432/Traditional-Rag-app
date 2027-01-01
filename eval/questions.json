@@ -428,5 +428,939 @@
    "first Monday"
   ],
   "split": "test"
+ },
+ {
+  "id": "Q29",
+  "category": "fact",
+  "question": "My work notebook was stolen on the train. How quickly do I have to let someone know?",
+  "relevant": [
+   {
+    "file": "information-security.pdf",
+    "contains": "within 4 hours when a laptop"
+   }
+  ],
+  "answer_contains": [
+   "4 hours"
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "Q30",
+  "category": "fact",
+  "question": "Who pays when somebody gets caught driving too fast in a pool car?",
+  "relevant": [
+   {
+    "file": "vehicle-policy.docx",
+    "contains": "paid by the person at the wheel"
+   }
+  ],
+  "answer_contains": [
+   "driver"
+  ],
+  "split": "test"
+ },
+ {
+  "id": "Q31",
+  "category": "fact",
+  "question": "Who has the final say on whether soaked stock can go to customers?",
+  "relevant": [
+   {
+    "file": "water-damage-goods.md",
+    "contains": "alone decides whether a soaked item may still be sold"
+   }
+  ],
+  "answer_contains": [
+   "Sundaram"
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "Q32",
+  "category": "fact",
+  "question": "What is the reward for coming to the office by bike?",
+  "relevant": [
+   {
+    "file": "newsletter-spring.html",
+    "contains": "750 rupees a month on top of their pay"
+   }
+  ],
+  "answer_contains": [
+   "750"
+  ],
+  "split": "test"
+ },
+ {
+  "id": "Q33",
+  "category": "location",
+  "question": "Which part of the cold store handbook explains where to assemble after a gas leak, and where is that?",
+  "relevant": [
+   {
+    "file": "cold-store-operations.md",
+    "contains": "Gather at the flagpole"
+   }
+  ],
+  "answer_contains": [
+   "flagpole"
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "Q34",
+  "category": "location",
+  "question": "Which clause of the Orrin Castings contract sets the penalty for late shipments?",
+  "relevant": [
+   {
+    "file": "supply-orrin.docx",
+    "contains": "credits 2 percent of its value"
+   }
+  ],
+  "answer_contains": [
+   "3"
+  ],
+  "split": "test"
+ },
+ {
+  "id": "Q35",
+  "category": "location",
+  "question": "Where in the irrigation pump KP-300 manual can I find how tight the casing bolts should be?",
+  "relevant": [
+   {
+    "file": "pump-kp300.docx",
+    "contains": "Tighten the casing bolts to 65 Nm"
+   }
+  ],
+  "answer_contains": [
+   "Service"
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "Q36",
+  "category": "location",
+  "question": "Where do I read about the rules for presents from vendors, and how big can they be?",
+  "relevant": [
+   {
+    "file": "speak-up.md",
+    "contains": "keep a gift worth up to 1,000 rupees"
+   }
+  ],
+  "answer_contains": [
+   "1,000"
+  ],
+  "split": "test"
+ },
+ {
+  "id": "Q37",
+  "category": "multi-section",
+  "question": "For the KP-120S, how often is the seal changed and what has to be done after each day in the sea?",
+  "relevant": [
+   {
+    "file": "pump-kp120s.pdf",
+    "contains": "Change the shaft seal every 1,200 running hours"
+   },
+   {
+    "file": "pump-kp120s.pdf",
+    "contains": "Flush the pump with fresh water for five minutes"
+   }
+  ],
+  "answer_contains": [
+   "1,200",
+   "fresh water"
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "Q38",
+  "category": "multi-section",
+  "question": "How long may people stay in the freezer before a break, and how long does the hall keep its temperature in a blackout when it is full?",
+  "relevant": [
+   {
+    "file": "cold-store-operations.md",
+    "contains": "work for 40 minutes and then warm up for 20 minutes"
+   },
+   {
+    "file": "cold-store-operations.md",
+    "contains": "A full hall stays cold enough for about 9 hours"
+   }
+  ],
+  "answer_contains": [
+   "40",
+   "9"
+  ],
+  "split": "test"
+ },
+ {
+  "id": "Q39",
+  "category": "multi-section",
+  "question": "Why did the clamp in Bay 7 break, and what was changed afterwards so that it does not happen again?",
+  "relevant": [
+   {
+    "file": "incident-bay7.pdf",
+    "contains": "made of plain steel and had rusted from the inside"
+   },
+   {
+    "file": "incident-bay7.pdf",
+    "contains": "replaced with stainless parts by 30 April 2026"
+   }
+  ],
+  "answer_contains": [
+   "rust",
+   "stainless"
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "Q40",
+  "category": "multi-section",
+  "question": "Who can I contact confidentially about bribery, and can my boss punish me for it?",
+  "relevant": [
+   {
+    "file": "speak-up.md",
+    "contains": "independent ombudsperson, Farida Lindqvist"
+   },
+   {
+    "file": "speak-up.md",
+    "contains": "A manager who retaliates faces dismissal"
+   }
+  ],
+  "answer_contains": [
+   "Lindqvist"
+  ],
+  "split": "test"
+ },
+ {
+  "id": "Q41",
+  "category": "table",
+  "question": "Which suction hose material survived the heat ageing test the longest?",
+  "relevant": [
+   {
+    "file": "lab-report-hose.pdf",
+    "contains": "H2 | EPDM rubber | 1,150"
+   }
+  ],
+  "answer_contains": [
+   "EPDM"
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "Q42",
+  "category": "table",
+  "question": "How much does a business traveller get per day in Japan under version 4 of the travel rules?",
+  "relevant": [
+   {
+    "file": "travel-international-v4.docx",
+    "contains": "Norway, Japan, Singapore | 110"
+   }
+  ],
+  "answer_contains": [
+   "110"
+  ],
+  "split": "test"
+ },
+ {
+  "id": "Q43",
+  "category": "table",
+  "question": "Which of our locations generates the most electricity from its roof?",
+  "relevant": [
+   {
+    "file": "sites.csv",
+    "contains": "Halden store | Hosur"
+   }
+  ],
+  "answer_contains": [
+   "Halden"
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "Q44",
+  "category": "table",
+  "question": "On which shelf are the corrosion blocks for the saltwater pump kept?",
+  "relevant": [
+   {
+    "file": "spare-parts.csv",
+    "contains": "KS-1215 | Zinc block"
+   }
+  ],
+  "answer_contains": [
+   "B-11"
+  ],
+  "split": "test"
+ },
+ {
+  "id": "Q45",
+  "category": "similar-terms",
+  "question": "What does F1 mean on the KP-300D?",
+  "relevant": [
+   {
+    "file": "pump-kp300d.pdf",
+    "contains": "F1 | Fuel pressure low"
+   }
+  ],
+  "answer_contains": [
+   "fuel"
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "Q46",
+  "category": "similar-terms",
+  "question": "The display of my KP-120 shows F3. What is wrong?",
+  "relevant": [
+   {
+    "file": "pump-kp120.html",
+    "contains": "F3 | Float switch stuck"
+   }
+  ],
+  "answer_contains": [
+   "float"
+  ],
+  "split": "test"
+ },
+ {
+  "id": "Q47",
+  "category": "similar-terms",
+  "question": "How much notice must be given to leave the contract with the seal maker?",
+  "relevant": [
+   {
+    "file": "supply-lumo.docx",
+    "contains": "giving 60 days of written notice"
+   }
+  ],
+  "answer_contains": [
+   "60"
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "Q48",
+  "category": "similar-terms",
+  "question": "How many days do we have to pay an invoice from the foundry Orrin?",
+  "relevant": [
+   {
+    "file": "supply-orrin.docx",
+    "contains": "pays each correct invoice within 45 days"
+   }
+  ],
+  "answer_contains": [
+   "45"
+  ],
+  "split": "test"
+ },
+ {
+  "id": "Q49",
+  "category": "number",
+  "question": "How high can the KP-300 push water?",
+  "relevant": [
+   {
+    "file": "pump-kp300.docx",
+    "contains": "lifts water to 54 metres"
+   }
+  ],
+  "answer_contains": [
+   "54"
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "Q50",
+  "category": "number",
+  "question": "How many litres ended up on the floor when the test rig failed in March?",
+  "relevant": [
+   {
+    "file": "incident-bay7.pdf",
+    "contains": "About 6,300 litres of water"
+   }
+  ],
+  "answer_contains": [
+   "6,300"
+  ],
+  "split": "test"
+ },
+ {
+  "id": "Q51",
+  "category": "number",
+  "question": "What does a private trip with a company car cost me per kilometre?",
+  "relevant": [
+   {
+    "file": "vehicle-policy.docx",
+    "contains": "costs 14 rupees a kilometre"
+   }
+  ],
+  "answer_contains": [
+   "14"
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "Q52",
+  "category": "number",
+  "question": "How many units of the harbour pump were sold last year?",
+  "relevant": [
+   {
+    "file": "board-minutes-february.txt",
+    "contains": "sold 1,940 units"
+   }
+  ],
+  "answer_contains": [
+   "1,940"
+  ],
+  "split": "test"
+ },
+ {
+  "id": "Q53",
+  "category": "date",
+  "question": "Until when can the cracked Brightline clamps be returned at no cost?",
+  "relevant": [
+   {
+    "file": "vendor-bulletin.html",
+    "contains": "before 31 August 2026"
+   }
+  ],
+  "answer_contains": [
+   "31 August"
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "Q54",
+  "category": "date",
+  "question": "When is the charity run?",
+  "relevant": [
+   {
+    "file": "newsletter-spring.html",
+    "contains": "Sunday 14 June 2026"
+   }
+  ],
+  "answer_contains": [
+   "14 June"
+  ],
+  "split": "test"
+ },
+ {
+  "id": "Q55",
+  "category": "date",
+  "question": "On what day was the deal with Lumo Seals concluded?",
+  "relevant": [
+   {
+    "file": "supply-lumo.docx",
+    "contains": "Signed on 22 January 2026"
+   }
+  ],
+  "answer_contains": [
+   "22 January"
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "Q56",
+  "category": "date",
+  "question": "By when must the lifting machine in the workshop be examined?",
+  "relevant": [
+   {
+    "file": "workshop-notes.md",
+    "contains": "due on 27 June 2026"
+   }
+  ],
+  "answer_contains": [
+   "27 June"
+  ],
+  "split": "test"
+ },
+ {
+  "id": "Q57",
+  "category": "comparison",
+  "question": "Which cuts out sooner when no water arrives, the KP-110 or the KP-300?",
+  "relevant": [
+   {
+    "file": "pump-kp110.md",
+    "contains": "waits 20 seconds"
+   },
+   {
+    "file": "pump-kp300.docx",
+    "contains": "waits 8 seconds"
+   }
+  ],
+  "answer_contains": [
+   "KP-300"
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "Q58",
+  "category": "comparison",
+  "question": "How do the late delivery credits of Orrin and Lumo differ?",
+  "relevant": [
+   {
+    "file": "supply-orrin.docx",
+    "contains": "credits 2 percent of its value"
+   },
+   {
+    "file": "supply-lumo.docx",
+    "contains": "credits 0.5 percent of its value"
+   }
+  ],
+  "answer_contains": [
+   "2",
+   "0.5"
+  ],
+  "split": "test"
+ },
+ {
+  "id": "Q59",
+  "category": "comparison",
+  "question": "Do contractors and employees get the same daily amount for Kenya?",
+  "relevant": [
+   {
+    "file": "travel-international-v4.docx",
+    "contains": "Nepal, Vietnam, Kenya | 62"
+   },
+   {
+    "file": "travel-contractors.md",
+    "contains": "Nepal, Vietnam, Kenya | 45"
+   }
+  ],
+  "answer_contains": [
+   "62",
+   "45"
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "Q60",
+  "category": "comparison",
+  "question": "Is the oil for the KP-120 the same kind as for the KP-120S?",
+  "relevant": [
+   {
+    "file": "pump-kp120.html",
+    "contains": "90 ml of white mineral oil"
+   },
+   {
+    "file": "pump-kp120s.pdf",
+    "contains": "110 ml of food-safe oil"
+   }
+  ],
+  "answer_contains": [
+   "mineral",
+   "food"
+  ],
+  "split": "test"
+ },
+ {
+  "id": "Q61",
+  "category": "incomplete",
+  "question": "When was the new hose recommended, and which supplier will make it?",
+  "relevant": [
+   {
+    "file": "lab-report-hose.pdf",
+    "contains": "change to EPDM for all countries"
+   }
+  ],
+  "answer_contains": [
+   "EPDM"
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "Q62",
+  "category": "incomplete",
+  "question": "How many trainees will be taken on and how much will they earn?",
+  "relevant": [
+   {
+    "file": "board-minutes-may.txt",
+    "contains": "16 apprentice places"
+   }
+  ],
+  "answer_contains": [
+   "16"
+  ],
+  "split": "test"
+ },
+ {
+  "id": "Q63",
+  "category": "incomplete",
+  "question": "How many technicians does the Mangaluru service point need, and what is the rent?",
+  "relevant": [
+   {
+    "file": "board-minutes-may.txt",
+    "contains": "once two technicians are trained"
+   }
+  ],
+  "answer_contains": [
+   "two"
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "Q64",
+  "category": "incomplete",
+  "question": "Who runs the workshop in Kolar and what is their phone number?",
+  "relevant": [
+   {
+    "file": "newsletter-spring.html",
+    "contains": "leads the Kolar workshop"
+   }
+  ],
+  "answer_contains": [
+   "Mbeki"
+  ],
+  "split": "test"
+ },
+ {
+  "id": "Q65",
+  "category": "ambiguous",
+  "question": "How long is a pump under guarantee?",
+  "relevant": [
+   {
+    "file": "customer-faq.html",
+    "contains": "covered for 30 months"
+   }
+  ],
+  "answer_contains": [
+   "30"
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "Q66",
+  "category": "ambiguous",
+  "question": "How long does charging take for a full battery in the depot?",
+  "relevant": [
+   {
+    "file": "carretillas-elevadoras.docx",
+    "contains": "Una carga completa dura 9 horas"
+   }
+  ],
+  "answer_contains": [
+   "9"
+  ],
+  "split": "test"
+ },
+ {
+  "id": "Q67",
+  "category": "ambiguous",
+  "question": "What does the F1 code mean on the KP-120 and KP-300 families?",
+  "relevant": [
+   {
+    "file": "pump-kp120.html",
+    "contains": "F1 | Motor winding too hot"
+   },
+   {
+    "file": "pump-kp120s.pdf",
+    "contains": "F1 | Motor winding too hot"
+   },
+   {
+    "file": "pump-kp300.docx",
+    "contains": "F1 | One supply phase is missing"
+   },
+   {
+    "file": "pump-kp300d.pdf",
+    "contains": "F1 | Fuel pressure low"
+   }
+  ],
+  "answer_contains": [
+   "phase",
+   "fuel"
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "Q68",
+  "category": "ambiguous",
+  "question": "How long do I have to send a product back?",
+  "relevant": [
+   {
+    "file": "guia-devoluciones.md",
+    "contains": "21 días posteriores a la entrega"
+   }
+  ],
+  "answer_contains": [
+   "21"
+  ],
+  "split": "test"
+ },
+ {
+  "id": "Q69",
+  "category": "conflict",
+  "question": "When will the new warehouse system start?",
+  "relevant": [
+   {
+    "file": "board-minutes-may.txt",
+    "contains": "moved to 21 September 2026"
+   },
+   {
+    "file": "board-minutes-february.txt",
+    "contains": "goes live on 6 July 2026"
+   },
+   {
+    "file": "project-heron.html",
+    "contains": "go-live 3 August 2026"
+   }
+  ],
+  "answer_contains": [
+   "21 September"
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "Q70",
+  "category": "conflict",
+  "question": "How many minutes may the loading bay door be left open?",
+  "relevant": [
+   {
+    "file": "cold-store-operations.md",
+    "contains": "at most 12 minutes"
+   },
+   {
+    "file": "dock-poster.txt",
+    "contains": "after 15 minutes"
+   }
+  ],
+  "answer_contains": [
+   "12",
+   "15"
+  ],
+  "split": "test"
+ },
+ {
+  "id": "Q71",
+  "category": "conflict",
+  "question": "What is the minimum length for a login secret?",
+  "relevant": [
+   {
+    "file": "information-security.pdf",
+    "contains": "at least 14 characters"
+   },
+   {
+    "file": "onboarding-it.md",
+    "contains": "at least 12 characters"
+   }
+  ],
+  "answer_contains": [
+   "14",
+   "12"
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "Q72",
+  "category": "conflict",
+  "question": "At what time was the flooding in Bay 7 first noticed?",
+  "relevant": [
+   {
+    "file": "incident-bay7.pdf",
+    "contains": "the leak was seen at 02:40"
+   },
+   {
+    "file": "incident-bay7.pdf",
+    "contains": "first call reached them at 03:05"
+   }
+  ],
+  "answer_contains": [
+   "02:40",
+   "03:05"
+  ],
+  "split": "test"
+ },
+ {
+  "id": "Q73",
+  "category": "updated",
+  "question": "How long is video from the security cameras stored now?",
+  "relevant": [
+   {
+    "file": "retention-2026.html",
+    "contains": "Camera footage | 30 days"
+   }
+  ],
+  "answer_contains": [
+   "30"
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "Q74",
+  "category": "updated",
+  "question": "Under the newest travel rules, can I fly business class because the flight is long?",
+  "relevant": [
+   {
+    "file": "travel-international-v4.docx",
+    "contains": "Business class is no longer offered"
+   }
+  ],
+  "answer_contains": [
+   "no"
+  ],
+  "split": "test"
+ },
+ {
+  "id": "Q75",
+  "category": "updated",
+  "question": "What share of the trip budget could employees receive upfront before March 2026?",
+  "relevant": [
+   {
+    "file": "travel-international-v3.md",
+    "contains": "up to 70 percent of the estimated trip cost"
+   }
+  ],
+  "answer_contains": [
+   "70"
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "Q76",
+  "category": "updated",
+  "question": "How long were applications from rejected candidates kept under the old schedule?",
+  "relevant": [
+   {
+    "file": "retention-2023.html",
+    "contains": "Job applications, not hired | 12 months"
+   }
+  ],
+  "answer_contains": [
+   "12"
+  ],
+  "split": "test"
+ },
+ {
+  "id": "Q77",
+  "category": "multilingual",
+  "question": "¿Cuántos días tengo para devolver una bomba que no he usado?",
+  "relevant": [
+   {
+    "file": "guia-devoluciones.md",
+    "contains": "21 días posteriores a la entrega"
+   }
+  ],
+  "answer_contains": [
+   "21"
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "Q78",
+  "category": "multilingual",
+  "question": "How fast may forklifts drive inside the Zaragoza warehouse?",
+  "relevant": [
+   {
+    "file": "carretillas-elevadoras.docx",
+    "contains": "8 kilómetros por hora"
+   }
+  ],
+  "answer_contains": [
+   "8"
+  ],
+  "split": "test"
+ },
+ {
+  "id": "Q79",
+  "category": "multilingual",
+  "question": "प्राथमिक उपचार कक्ष कहाँ है?",
+  "relevant": [
+   {
+    "file": "suraksha-niyam.md",
+    "contains": "गेट नंबर 2 के पास"
+   }
+  ],
+  "answer_contains": [
+   "2"
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "Q80",
+  "category": "multilingual",
+  "question": "What does a meal cost in the Kolar plant canteen?",
+  "relevant": [
+   {
+    "file": "canteen-hindi.txt",
+    "contains": "कीमत 45 रुपये"
+   }
+  ],
+  "answer_contains": [
+   "45"
+  ],
+  "split": "test"
+ },
+ {
+  "id": "Q81",
+  "category": "absent",
+  "question": "How loud is the KP-300 in decibels?",
+  "relevant": [],
+  "answer_contains": [],
+  "split": "dev"
+ },
+ {
+  "id": "Q82",
+  "category": "absent",
+  "question": "Which insurance company covers the vehicle fleet?",
+  "relevant": [],
+  "answer_contains": [],
+  "split": "test"
+ },
+ {
+  "id": "Q83",
+  "category": "absent",
+  "question": "How much did it cost to repair the damage in Bay 7?",
+  "relevant": [],
+  "answer_contains": [],
+  "split": "dev"
+ },
+ {
+  "id": "Q84",
+  "category": "absent",
+  "question": "What is the street address of Orrin Castings?",
+  "relevant": [],
+  "answer_contains": [],
+  "split": "test"
+ },
+ {
+  "id": "Q85",
+  "category": "absent",
+  "question": "What is the password for the guest wireless network?",
+  "relevant": [],
+  "answer_contains": [],
+  "split": "dev"
+ },
+ {
+  "id": "Q86",
+  "category": "absent",
+  "question": "Which airline should I use for flights to Singapore?",
+  "relevant": [],
+  "answer_contains": [],
+  "split": "test"
+ },
+ {
+  "id": "Q87",
+  "category": "absent",
+  "question": "When does phase three of Project Heron begin?",
+  "relevant": [],
+  "answer_contains": [],
+  "split": "dev"
+ },
+ {
+  "id": "Q88",
+  "category": "absent",
+  "question": "What is the largest stone that the KP-120 can pass?",
+  "relevant": [],
+  "answer_contains": [],
+  "split": "test"
+ },
+ {
+  "id": "Q89",
+  "category": "absent",
+  "question": "How much is the annual bonus for managers at Kestrel?",
+  "relevant": [],
+  "answer_contains": [],
+  "split": "dev"
+ },
+ {
+  "id": "Q90",
+  "category": "absent",
+  "question": "How many pumps did Kestrel sell in Mexico in 2025?",
+  "relevant": [],
+  "answer_contains": [],
+  "split": "test"
  }
 ]

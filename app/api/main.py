@@ -125,7 +125,7 @@ def create_app(settings: Settings | None = None, llm=None, embedder=None, rerank
     def source(h: Hit, n: int) -> dict:
         return {"number": n, "chunk_id": h.chunk_id, "document_id": h.document_id, "filename": h.filename,
                 "location": location(h), "section": h.section, "page_start": h.page_start, "page_end": h.page_end,
-                "start": h.start, "end": h.end, "text": h.text, "scores": h.scores}
+                "start": h.start, "end": h.end, "text": h.text, "parent_text": h.parent_text, "scores": h.scores}
 
     def find(who: str, q: Query):
         question = " ".join(q.question.replace("\0", "").split())

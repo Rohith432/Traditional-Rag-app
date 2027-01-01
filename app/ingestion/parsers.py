@@ -12,7 +12,7 @@ from pathlib import Path
 
 from app.interfaces import Block, Parsed
 
-VERSION = "1"
+VERSION = "2"
 CODE = {".py", ".js", ".ts", ".tsx", ".jsx", ".java", ".go", ".rs", ".c", ".h", ".cpp", ".cs", ".rb", ".php",
         ".sh", ".sql", ".yaml", ".yml", ".toml", ".kt", ".swift", ".css"}
 IMAGES = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".webp"}
@@ -55,11 +55,11 @@ def check_type(name: str, data: bytes) -> str:
     return ext
 
 
-def parse(name: str, data: bytes, max_pages: int = 1000) -> Parsed:
+def parse(name: str, data: bytes, max_pages: int = 1000, ocr_languages: str = "eng") -> Parsed:
     ext = check_type(name, data)
     try:
         if ext == ".pdf":
-            out = _pdf(data, max_pages)
+            out = _pdf(data, max_pages, ocr_languages)
         elif ext == ".docx":
             out = _docx(data)
         elif ext == ".doc":
@@ -69,7 +69,7 @@ def parse(name: str, data: bytes, max_pages: int = 1000) -> Parsed:
         elif ext == ".xlsx":
             out = _xlsx(data)
         elif ext in IMAGES:
-            out = _image(data)
+            out = _image(data, ocr_languages)
         else:
             text, warnings = _decode(data)
             out = (_csv(text) if ext == ".csv" else _html(text) if ext in (".html", ".htm")
@@ -115,17 +115,19 @@ def _table(rows: list[list], page=None, section="") -> Block | None:
     return Block("\n".join(lines), page, section, "table", lines[0] if len(lines) > 1 else "")
 
 
-def _ocr(image) -> str:
+def _ocr(image, languages: str) -> str:
     import pytesseract
     try:
-        return pytesseract.image_to_string(image, timeout=60)
+        return pytesseract.image_to_string(image, lang=languages, timeout=60)
     except pytesseract.TesseractNotFoundError:
         raise ParseError("This needs text recognition, which is not installed on the server") from None
+    except pytesseract.TesseractError:
+        raise ParseError(f"Text recognition failed; check that the languages '{languages}' are installed") from None
     except RuntimeError:
         raise ParseError("Text recognition took too long") from None
 
 
-def _pdf(data: bytes, max_pages: int) -> Parsed:
+def _pdf(data: bytes, max_pages: int, languages: str) -> Parsed:
     import pdfplumber
     import pypdfium2 as pdfium
     try:
@@ -141,7 +143,7 @@ def _pdf(data: bytes, max_pages: int) -> Parsed:
             text = page.get_textpage().get_text_range()
             if len(text.strip()) < 20:
                 try:
-                    found = _ocr(page.render(scale=200 / 72).to_pil())
+                    found = _ocr(page.render(scale=200 / 72).to_pil(), languages)
                     if len(found.strip()) > len(text.strip()):
                         text = found
                         ocr.append(n + 1)
@@ -157,7 +159,10 @@ def _pdf(data: bytes, max_pages: int) -> Parsed:
     blocks, repeated = [], _running_lines(pages)
     with pdfplumber.open(io.BytesIO(data)) as plumber:
         for n, text in enumerate(pages):
-            lines = [ln for ln in text.replace("\r\n", "\n").split("\n") if _shape(ln) not in repeated]
+            lines = text.replace("\r\n", "\n").strip().split("\n")
+            for edge in (0, -1):  # only the outermost lines: body text can share a header's shape
+                if lines and _shape(lines[edge]) in repeated:
+                    del lines[edge]
             blocks.append(Block("\n".join(lines), n + 1))
             if n + 1 in ocr:
                 continue
@@ -379,11 +384,11 @@ def _xml(data: bytes) -> Parsed:
     return Parsed([Block("\n".join(lines), kind="code")])
 
 
-def _image(data: bytes) -> Parsed:
+def _image(data: bytes, languages: str) -> Parsed:
     from PIL import Image
     Image.MAX_IMAGE_PIXELS = 50_000_000
     with Image.open(io.BytesIO(data)) as im:
         if im.width * im.height > Image.MAX_IMAGE_PIXELS:
             raise ParseError("The image is too large")
-        text = _ocr(im.convert("RGB"))
+        text = _ocr(im.convert("RGB"), languages)
     return Parsed([Block(text, 1)], ["Text recognition was used; check important numbers"])

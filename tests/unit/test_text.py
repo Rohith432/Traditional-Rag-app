@@ -182,3 +182,9 @@ def test_document_cannot_close_its_own_source_tag():
 def test_context_budget_always_keeps_the_best_hit():
     hits = [hit("word " * 500, n) for n in range(5)]
     assert len(select(hits, 10)) == 1 and len(select(hits, 1500)) == 2
+
+
+def test_body_lines_shaped_like_a_header_are_kept():
+    pages = [[f"Item {p}{n} costs {n} dollars" for n in range(12)] for p in range(5)]
+    found = texts(parse("a.pdf", make_pdf(pages)))
+    assert all(line in found for p in pages for line in p[1:-1])

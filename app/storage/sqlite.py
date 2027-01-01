@@ -6,9 +6,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 import sqlite3
 import time
+import unicodedata
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
@@ -28,12 +28,14 @@ CREATE TABLE IF NOT EXISTS chunks(
   id INTEGER PRIMARY KEY AUTOINCREMENT, document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
   owner TEXT NOT NULL, idx INTEGER NOT NULL, text TEXT NOT NULL, context TEXT NOT NULL, section TEXT NOT NULL,
   page_start INTEGER, page_end INTEGER, start INTEGER NOT NULL, "end" INTEGER NOT NULL, kind TEXT NOT NULL,
-  content_hash TEXT NOT NULL);
+  content_hash TEXT NOT NULL, parent_start INTEGER, parent_end INTEGER);
 CREATE INDEX IF NOT EXISTS chunks_document ON chunks(document_id);
-CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(search_text, tokenize='porter unicode61');
 CREATE TABLE IF NOT EXISTS vector_tables(signature TEXT PRIMARY KEY, name TEXT NOT NULL, dimensions INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS audit(at REAL NOT NULL, owner TEXT NOT NULL, action TEXT NOT NULL, target TEXT, detail TEXT);
 """
+# M* keeps vowel signs inside words; without it Hindi and similar scripts break into fragments.
+KEYWORDS = """CREATE VIRTUAL TABLE chunks_fts USING fts5(search_text, tokenize="porter unicode61 categories 'L* N* Co M*'")"""
+ADDED = {"chunks": {"parent_start": "INTEGER", "parent_end": "INTEGER"}}  # columns newer than the first release
 PUBLIC = ("id", "filename", "file_type", "size", "status", "error", "warnings", "version", "embedding",
           "chunk_count", "created", "updated", "file_hash", "parser_version")
 STOPWORDS = set("a an and are as at be by do does did for from has have how i in is it of on or that the their "
@@ -54,6 +56,10 @@ def sha(data: str | bytes) -> str:
     return hashlib.sha256(data.encode() if isinstance(data, str) else data).hexdigest()
 
 
+def _words(text: str) -> list[str]:
+    return "".join(c if c.isalnum() or unicodedata.category(c)[0] == "M" else " " for c in text.lower()).split()
+
+
 class Store:
     def __init__(self, folder: Path):
         self.files = folder / "files"
@@ -62,6 +68,18 @@ class Store:
         with self._db() as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(SCHEMA)
+            db.execute("BEGIN IMMEDIATE")
+            for table, columns in ADDED.items():
+                present = {r["name"] for r in db.execute(f"PRAGMA table_info({table})")}
+                for name, kind in columns.items():
+                    if name not in present:
+                        db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+            old = db.execute("SELECT sql FROM sqlite_master WHERE name='chunks_fts'").fetchone()
+            if not old or old["sql"] != KEYWORDS:
+                db.execute("DROP TABLE IF EXISTS chunks_fts")
+                db.execute(KEYWORDS)
+                db.execute("INSERT INTO chunks_fts(rowid,search_text) SELECT id, CASE context WHEN '' THEN text"
+                           " ELSE context||char(10)||text END FROM chunks")
 
     @contextmanager
     def _db(self):
@@ -150,9 +168,9 @@ class Store:
             for n, c in enumerate(chunks):
                 chunk_id = db.execute(
                     'INSERT INTO chunks(document_id,owner,idx,text,context,section,page_start,page_end,start,"end",kind,'
-                    "content_hash) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                    "content_hash,parent_start,parent_end) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (document_id, doc["owner"], c.index, c.text, c.context, c.section, c.page_start, c.page_end,
-                     c.start, c.end, c.kind, sha(c.search_text))).lastrowid
+                     c.start, c.end, c.kind, sha(c.search_text), c.parent_start, c.parent_end)).lastrowid
                 db.execute("INSERT INTO chunks_fts(rowid,search_text) VALUES(?,?)", (chunk_id, c.search_text))
                 if table:
                     db.execute(f"INSERT INTO {table}(rowid,owner,embedding) VALUES(?,?,?)",
@@ -261,7 +279,7 @@ class Store:
             return [(r["rowid"], 1 - r["distance"]) for r in rows]
 
     def search_keywords(self, owner, query, k, document_ids=None, file_types=None) -> list[tuple[int, float]]:
-        words = list(dict.fromkeys(re.findall(r"\w+", query.lower())))
+        words = list(dict.fromkeys(_words(query)))
         words = [w for w in words if w not in STOPWORDS] or words
         if not words:
             return []
@@ -276,11 +294,14 @@ class Store:
     def hits(self, owner: str, chunk_ids: list[int]) -> list[Hit]:
         """Load chunks in the order given."""
         with self._db() as db:
-            rows = db.execute("SELECT c.*, d.filename FROM chunks c JOIN documents d ON d.id=c.document_id"
+            rows = db.execute("SELECT c.*, d.filename, substr(d.text, c.parent_start+1, c.parent_end-c.parent_start) parent_text"
+                              " FROM chunks c JOIN documents d ON d.id=c.document_id"
                               " WHERE c.owner=? AND c.id IN (SELECT value FROM json_each(?))",
                               (owner, json.dumps(chunk_ids))).fetchall()
         found = {r["id"]: Hit(r["id"], r["document_id"], r["filename"], r["text"], r["section"], r["page_start"],
-                              r["page_end"], r["start"], r["end"], r["context"], r["content_hash"]) for r in rows}
+                              r["page_end"], r["start"], r["end"], r["context"], r["content_hash"],
+                              parent_start=r["parent_start"], parent_end=r["parent_end"],
+                              parent_text=r["parent_text"] or "") for r in rows}
         return [found[i] for i in chunk_ids if i in found]
 
     # ---------- audit ----------
