@@ -37,6 +37,7 @@ def main(chromium=None, shots=None):
             expect(page.get_by_text("not accepted")).to_be_visible()
             page.get_by_label("Access key").fill(ALICE)
             page.get_by_role("button", name="Continue").click()
+            expect(page.get_by_text("Add files")).to_be_visible()
             page.locator("#files").set_input_files(Path(__file__).parents[1] / "eval/corpus/handbook.md")
             expect(page.get_by_text("Ready, 6 passages")).to_be_visible(timeout=10000)
             snap("documents")
