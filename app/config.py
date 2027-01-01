@@ -1,7 +1,9 @@
 """Settings, read once from environment variables. See .env.example."""
 from __future__ import annotations
 
+import math
 import os
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -35,7 +37,16 @@ class Settings:
     max_pages: int = 1000
     chunk_tokens: int = 512
     chunk_overlap: int = 64
-    chunk_strategy: str = "recursive"
+    chunk_strategy: str = "recursive"  # recursive | fixed | semantic | parent_child
+    parent_tokens: int = 1536
+    semantic_percentile: int = 90
+    fusion: str = "rrf"  # rrf | weighted
+    rrf_k: int = 60  # lower values favour the top of each list
+    fusion_weight: float = 0.5  # share given to vector search when weighted
+    parse_timeout: int = 120  # seconds
+    parse_memory_mb: int = 2048
+    ocr_languages: str = "eng"  # Tesseract codes joined with +, such as eng+hin
+    malware_scan_command: str = ""  # run with the file path added; exit code 1 means infected
     candidates: int = 30
     top_k: int = 6
     context_tokens: int = 4000
@@ -61,6 +72,14 @@ def _model(env: Mapping[str, str], role: str, options: tuple[str, ...]) -> Model
         raise ConfigError(f"Set {p.key_env} (or {role}_API_KEY) to use '{name}'")
     if role.lower() not in p.roles:
         raise ConfigError(f"'{name}' cannot be used for {role}. It supports: {', '.join(p.roles)}")
+    for o, kind in (("TEMPERATURE", float), ("MAX_TOKENS", int), ("DIMENSIONS", int), ("BATCH_SIZE", int)):
+        if o in options and (raw := env.get(f"{role}_{o}")):
+            try:
+                value = kind(raw)
+            except ValueError:
+                value = -1
+            if not math.isfinite(value) or value < (0 if kind is float else 1):
+                raise ConfigError(f"{role}_{o} must be a {'number of 0 or more' if kind is float else 'whole number above 0'}")
     opts = tuple((o.lower(), env[f"{role}_{o}"]) for o in options if env.get(f"{role}_{o}"))
     return ModelConfig(name, model, key, base, opts)
 
@@ -70,16 +89,25 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
     try:
         ints = {k: int(env[k.upper()]) for k in
                 ("max_upload_mb", "max_pages", "chunk_tokens", "chunk_overlap", "candidates", "top_k",
-                 "context_tokens", "requests_per_minute") if env.get(k.upper())}
+                 "context_tokens", "requests_per_minute", "parent_tokens", "semantic_percentile", "parse_timeout",
+                 "parse_memory_mb", "rrf_k") if env.get(k.upper())}
         similarity = float(env.get("MIN_SIMILARITY") or 0)
+        weight = float(env.get("FUSION_WEIGHT") or 0.5)
     except ValueError as e:
         raise ConfigError(f"A numeric setting is invalid: {e}") from None
     if any(v < (0 if k == "chunk_overlap" else 1) for k, v in ints.items()):
         raise ConfigError("Numeric settings must be positive")
+    limits = {"candidates": (1, 1000), "top_k": (1, 30), "context_tokens": (200, 10**6), "chunk_tokens": (32, 8000),
+              "max_upload_mb": (1, 2000), "rrf_k": (1, 1000), "parse_memory_mb": (256, 10**6)}
+    for name, (low, high) in limits.items():
+        if not low <= ints.get(name, low) <= high:
+            raise ConfigError(f"{name.upper()} must be from {low} to {high}")
+    if not -1 <= similarity <= 1:  # also refuses nan
+        raise ConfigError("MIN_SIMILARITY must be from -1 to 1")
     auth = env.get("RAG_AUTH", "on").lower() != "off"
     users: dict[str, str] = {}
     for pair in filter(None, (p.strip() for p in env.get("RAG_API_KEYS", "").split(","))):
-        user, sep, key = pair.partition(":")
+        user, sep, key = (x.strip() for x in pair.partition(":"))
         if not sep or not user or len(key) < 16:
             raise ConfigError("RAG_API_KEYS must be user:key pairs, with keys of at least 16 characters")
         if key in users:
@@ -92,9 +120,19 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         embedding=_model(env, "EMBEDDING", ("DIMENSIONS", "QUERY_PREFIX", "DOCUMENT_PREFIX", "BATCH_SIZE")),
         rerank=_model(env, "RERANK", ()),
         users=users, auth=auth, data_dir=Path(env.get("DATA_DIR", "data")),
-        chunk_strategy=env.get("CHUNK_STRATEGY", "recursive"), min_similarity=similarity, **ints)
+        chunk_strategy=env.get("CHUNK_STRATEGY", "recursive"), min_similarity=similarity,
+        fusion=env.get("FUSION", "rrf"), fusion_weight=weight,
+        ocr_languages=env.get("OCR_LANGUAGES") or "eng", malware_scan_command=env.get("MALWARE_SCAN_COMMAND", ""), **ints)
     if s.chunk_overlap >= s.chunk_tokens // 2:
         raise ConfigError("CHUNK_OVERLAP must be less than half of CHUNK_TOKENS")
-    if s.chunk_strategy not in ("recursive", "fixed"):
-        raise ConfigError("CHUNK_STRATEGY must be 'recursive' or 'fixed'")
+    if s.chunk_strategy not in ("recursive", "fixed", "semantic", "parent_child"):
+        raise ConfigError("CHUNK_STRATEGY must be recursive, fixed, semantic or parent_child")
+    if s.chunk_strategy == "semantic" and not s.embedding:
+        raise ConfigError("CHUNK_STRATEGY=semantic needs an embedding model")
+    if not re.fullmatch(r"\w+(\+\w+)*", s.ocr_languages):
+        raise ConfigError("OCR_LANGUAGES must be Tesseract codes joined with +, such as eng+hin")
+    if s.fusion not in ("rrf", "weighted") or not 0 <= s.fusion_weight <= 1:
+        raise ConfigError("FUSION must be rrf or weighted, with FUSION_WEIGHT from 0 to 1")
+    if not 1 <= s.semantic_percentile <= 99 or s.parent_tokens <= s.chunk_tokens:
+        raise ConfigError("SEMANTIC_PERCENTILE must be 1 to 99 and PARENT_TOKENS larger than CHUNK_TOKENS")
     return s

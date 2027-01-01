@@ -11,6 +11,7 @@ from app.storage.sqlite import Store
 
 log = logging.getLogger(__name__)
 RRF_K = 60
+MAX_FETCH = 4096  # the most sqlite-vec returns
 
 
 @dataclass
@@ -30,27 +31,45 @@ def fuse(rankings: list[list[int]], k: int = RRF_K) -> list[tuple[int, float]]:
     return sorted(scores.items(), key=lambda p: -p[1])
 
 
+def fuse_weighted(vector: list[tuple[int, float]], keyword: list[tuple[int, float]],
+                  weight: float) -> list[tuple[int, float]]:
+    """Weighted sum of min-max scores. A list on its own gets full weight, and a list with weight 0 is left out.
+    Equal scores say nothing about how good the matches are, so they count as half."""
+    if not vector or not keyword:
+        weight = 1.0 if vector else 0.0
+    vector, keyword = vector if weight > 0 else [], keyword if weight < 1 else []
+    scores: dict[int, float] = {}
+    for found, share in ((vector, weight), (keyword, 1 - weight)):
+        low, high = min((v for _, v in found), default=0), max((v for _, v in found), default=0)
+        for item, v in found:
+            scores[item] = scores.get(item, 0) + share * ((v - low) / (high - low) if high > low else 0.5)
+    return sorted(scores.items(), key=lambda p: -p[1])
+
+
 class Retriever:
     def __init__(self, store: Store, settings: Settings, embedder: Embedder | None, reranker: Reranker | None):
         self.store, self.settings, self.embedder, self.reranker = store, settings, embedder, reranker
 
     def retrieve(self, owner: str, query: str, top_k: int | None = None, document_ids=None, file_types=None,
-                 mode: str = "hybrid", rerank: bool = True) -> Retrieval:
+                 mode: str = "hybrid", rerank: bool = True, dedupe: bool = True) -> Retrieval:
         s, out = self.settings, Retrieval([], [])
         top_k, scores = top_k or s.top_k, {}
         pool = max(s.candidates, top_k)
-        rankings: list[list[int]] = []
+        # Every candidate matters to a reranker; otherwise only the results shown must be different passages.
+        need = pool if rerank and self.reranker else top_k
+        first: dict[str, int] | None = {} if dedupe else None
+        by_vector: list[tuple[int, float]] = []
+        by_keyword: list[tuple[int, float]] = []
 
         if mode in ("hybrid", "vector") and self.embedder:
             try:
                 with _timed(out, "embed_query"):
                     vector = self.embedder.embed([query], "query")[0]
                 with _timed(out, "vector_search"):
-                    found = self.store.search_vectors(owner, self.embedder.signature, vector, pool,
-                                                      document_ids, file_types)
-                found = [(i, v) for i, v in found if v >= s.min_similarity]
-                rankings.append([i for i, _ in found])
-                for i, v in found:
+                    by_vector = self._different(owner, pool, need, first, lambda k: [
+                        (i, v) for i, v in self.store.search_vectors(owner, self.embedder.signature, vector, k,
+                                                                     document_ids, file_types) if v >= s.min_similarity])
+                for i, v in by_vector:
                     scores.setdefault(i, {})["vector"] = round(v, 4)
             except ProviderError as e:
                 if mode == "vector":
@@ -61,20 +80,17 @@ class Retriever:
             raise ProviderError("No embedding model is configured")
         if mode in ("hybrid", "keyword"):
             with _timed(out, "keyword_search"):
-                found = self.store.search_keywords(owner, query, pool, document_ids, file_types)
-            rankings.append([i for i, _ in found])
-            for i, v in found:
+                by_keyword = self._different(owner, pool, need, first, lambda k: self.store.search_keywords(
+                    owner, query, k, document_ids, file_types))
+            for i, v in by_keyword:
                 scores.setdefault(i, {})["keyword"] = round(v, 4)
 
-        fused = fuse(rankings)
+        fused = (fuse_weighted(by_vector, by_keyword, s.fusion_weight) if s.fusion == "weighted"
+                 else fuse([[i for i, _ in found] for found in (by_vector, by_keyword)], s.rrf_k))
         fused_score = dict(fused)
-        seen: set[str] = set()
-        for hit in self.store.hits(owner, [i for i, _ in fused]):
-            if hit.content_hash not in seen:  # the same passage in two files is shown once
-                seen.add(hit.content_hash)
-                hit.scores = scores[hit.chunk_id] | {"fused": round(fused_score[hit.chunk_id], 5)}
-                out.candidates.append(hit)
-        out.candidates = out.candidates[:pool]
+        out.candidates = self.store.hits(owner, [i for i, _ in fused[:pool]])
+        for hit in out.candidates:
+            hit.scores = scores[hit.chunk_id] | {"fused": round(fused_score[hit.chunk_id], 5)}
 
         if rerank and self.reranker and out.candidates:
             try:
@@ -88,6 +104,22 @@ class Retriever:
                 out.warnings.append(f"Reranking was unavailable, so the original order was kept: {e}")
         out.hits = out.candidates[:top_k]
         return out
+
+    def _different(self, owner: str, pool: int, need: int, first: dict[str, int] | None, search) -> list[tuple[int, float]]:
+        """Up to pool results, each passage once under the first id seen for it in any list. Searches further while
+        copies leave fewer than need. first is None to keep copies."""
+        k = min(pool, MAX_FETCH)
+        while True:
+            found = search(k)
+            if first is None:
+                return found
+            keys, different = self.store.passage_keys(owner, [i for i, _ in found]), {}
+            for i, v in found:
+                if i in keys:
+                    different.setdefault(keys[i], (i, v))
+            if len(different) >= need or len(found) < k or k == MAX_FETCH:
+                return [(first.setdefault(key, i), v) for key, (i, v) in list(different.items())[:pool]]
+            k = min(k * 8, MAX_FETCH)
 
 
 class _timed:

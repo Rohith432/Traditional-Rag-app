@@ -26,20 +26,21 @@ search again. Too little evidence leads to an explicit "not in the documents" an
 ## Configurations compared
 
 Accuracy figures are published ones and come from different datasets, so they are not comparable across rows.
-Cost columns are expected, not measured. "Ours" is filled in by the experiments.
+Cost columns are expected, not measured. Our own measurements so far use keyword search or a stand-in embedder, so they cannot fill
+this table honestly; see [EXPERIMENTS.md](EXPERIMENTS.md).
 
-| | Configuration | Published evidence | Main weakness | Extra query cost | Ours |
-|---|---|---|---|---|---|
-| A | Fixed chunks + vector | Recall@5 0.587 (R03, whole documents) | Misses exact names and codes | None (baseline) | not run |
-| B | Recursive chunks + vector | Paragraph nDCG@10 0.500 vs fixed 0.486 (R04) | Needs usable structure | None | not run |
-| C | Semantic chunks + vector | nDCG@10 0.481, below fixed (R04) | Slower indexing for uncertain gain | None | not run |
-| D | BM25 + vector | Recall@5 0.695 (R03) | Fusion needs tuning | Keyword lookup, small | not run |
-| E | Vector + reranking | No isolated figure reviewed | Cannot recover what vector search missed | One paid call | not run |
-| F | Hybrid + reranking | Recall@5 0.816 (R03) | Slowest, and a third paid call | As E, plus keyword lookup | not run |
-| G | F + metadata filters | No isolated figure reviewed | Wrong metadata hides answers | Small | not run |
-| H | Parent-child | No isolated figure reviewed | Larger prompts | Parent lookup, more tokens | not run |
+| | Configuration | Published evidence | Main weakness | Extra query cost |
+|---|---|---|---|---|
+| A | Fixed chunks + vector | Recall@5 0.587 (R03, whole documents) | Misses exact names and codes | None (baseline) |
+| B | Recursive chunks + vector | Paragraph nDCG@10 0.500 vs fixed 0.486 (R04) | Needs usable structure | None |
+| C | Semantic chunks + vector | nDCG@10 0.481, below fixed (R04) | Slower indexing for uncertain gain | None |
+| D | BM25 + vector | Recall@5 0.695 (R03) | Fusion needs tuning | Keyword lookup, small |
+| E | Vector + reranking | No isolated figure reviewed | Cannot recover what vector search missed | One paid call |
+| F | Hybrid + reranking | Recall@5 0.816 (R03) | Slowest, and a third paid call | As E, plus keyword lookup |
+| G | F + metadata filters | No isolated figure reviewed | Wrong metadata hides answers | Small |
+| H | Parent-child | No isolated figure reviewed | Larger prompts | Parent lookup, more tokens |
 
-**Leading candidate: F** (*provisional*), with owner filtering always on for access control. If reranking adds
+**Leading candidate: F** (*provisional*, built and used by default), with owner filtering always on for access control. If reranking adds
 less than it costs in latency, D is the fallback.
 
 ## Decisions
@@ -53,6 +54,7 @@ less than it costs in latency, D is the fallback.
 | ADR-5 | Cloud models first, any provider, chosen in settings | Owner's decision; most vendors share the OpenAI format (R12, R14) | Cost, privacy or offline use; local servers already fit the same interface |
 | ADR-6 | FastAPI and plain modules, no RAG framework | The pipeline is a dozen steps; each must be swappable and measurable | Integrations we would otherwise rewrite |
 | ADR-7 | One LLM call; citations checked in code; abstention allowed | R08, R09 | Generation experiments |
+| ADR-9 | Each file is parsed in a separate, limited process | PDFium crashed the server when two PDFs were read at once; hostile files | A faster safe parser |
 | ADR-8 | Python retrieval metrics are the gate; RAGAS is secondary | LLM judges can be wrong | Agreement with human labels |
 
 ### Measured: storage spike
@@ -80,7 +82,7 @@ settings. Vectors are stored per embedding model, so switching models never mixe
 |---|---|---|
 | E1 | 256, 512, 768, 1024, 1536 tokens; 0, 12, 25% overlap; fixed, recursive, semantic, parent-child | Dense retrieval, one embedder |
 | E2 | Embedding models | Best chunking from E1 |
-| E3 | Dense, BM25, RRF, weighted fusion; top-k; threshold | E1, E2 winners |
+| E3 | Dense, BM25, RRF at k=10 and 60, weighted fusion; top-k; threshold | E1, E2 winners |
 | E4 | No reranker and two or more rerankers; 10, 20, 50 candidates | E3 winner |
 | E5 | Prompt, context order, context limit | E4 winner |
 | E6 | Ablations, one component removed at a time | Final configuration |

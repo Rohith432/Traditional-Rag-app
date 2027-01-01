@@ -43,6 +43,39 @@ class Query(BaseModel):
     debug: bool = False
 
 
+class BodyGuard:
+    """Check the key and the size before any of the body is stored. Chunked bodies have no honest length, so refuse them."""
+
+    def __init__(self, app, max_bytes: int, allowed):
+        self.app, self.max_bytes, self.allowed = app, max_bytes, allowed
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["method"] not in ("POST", "PUT", "PATCH"):
+            return await self.app(scope, receive, send)
+        headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope["headers"]}
+        length = headers.get("content-length", "")
+        problem = None
+        if "transfer-encoding" in headers or not (length.isascii() and length.isdigit()):
+            problem = 411, "Content-Length is required, and chunked uploads are not accepted"
+        elif not self.allowed(headers.get("authorization", "")):
+            problem = 401, "A valid access key is required"
+        elif int(length) > self.max_bytes:
+            problem = 413, f"Uploads are limited to {self.max_bytes // 1024 // 1024} MB in total"
+        if problem:
+            response = JSONResponse({"detail": problem[1]}, problem[0], HEADERS | {"Connection": "close"})
+            return await response(scope, receive, send)
+        seen = 0
+
+        async def counted():
+            nonlocal seen
+            message = await receive()
+            seen += len(message.get("body", b""))
+            if seen > self.max_bytes:
+                raise HTTPException(413, "The upload is larger than it claimed")
+            return message
+        await self.app(scope, counted, send)
+
+
 class RateLimit:
     """Sliding one-minute window per user, in memory (one server process)."""
 
@@ -81,12 +114,6 @@ def create_app(settings: Settings | None = None, llm=None, embedder=None, rerank
     @app.middleware("http")
     async def guard(request: Request, call_next):
         start, rid = time.perf_counter(), uuid.uuid4().hex[:12]
-        if request.method in ("POST", "PUT", "PATCH"):
-            length = request.headers.get("content-length", "")
-            if not length.isdigit():
-                return JSONResponse({"detail": "Content-Length is required"}, 411)
-            if int(length) > max_bytes + 64 * 1024:
-                return JSONResponse({"detail": f"Uploads are limited to {s.max_upload_mb} MB in total"}, 413)
         response = await call_next(request)
         for k, v in HEADERS.items():
             if not (k == "Content-Security-Policy" and request.url.path == "/docs"):
@@ -101,16 +128,21 @@ def create_app(settings: Settings | None = None, llm=None, embedder=None, rerank
         log.warning("provider error: %s", e)
         return JSONResponse({"detail": f"The model provider failed. {e}"}, 502)
 
-    def user(authorization: Annotated[str, Header()] = "") -> str:
+    def identify(authorization: str) -> str | None:
         if not s.auth:
             return "local"
         key, found = authorization.removeprefix("Bearer ").strip().encode(), None
         for known, name in s.users.items():
             if hmac.compare_digest(known.encode(), key):
                 found = name
-        if found is None:
-            raise HTTPException(401, "A valid access key is required", {"WWW-Authenticate": "Bearer"})
         return found
+
+    def user(authorization: Annotated[str, Header()] = "") -> str:
+        if (who := identify(authorization)) is None:
+            raise HTTPException(401, "A valid access key is required", {"WWW-Authenticate": "Bearer"})
+        return who
+
+    app.add_middleware(BodyGuard, max_bytes=max_bytes + 64 * 1024, allowed=lambda header: identify(header) is not None)
 
     def limited(who: Annotated[str, Depends(user)]) -> str:
         limiter.check(who)
@@ -125,10 +157,15 @@ def create_app(settings: Settings | None = None, llm=None, embedder=None, rerank
     def source(h: Hit, n: int) -> dict:
         return {"number": n, "chunk_id": h.chunk_id, "document_id": h.document_id, "filename": h.filename,
                 "location": location(h), "section": h.section, "page_start": h.page_start, "page_end": h.page_end,
-                "start": h.start, "end": h.end, "text": h.text, "scores": h.scores}
+                "start": h.start, "end": h.end, "text": h.text, "parent_text": h.parent_text,
+                "parent_page_start": h.parent_page_start, "parent_page_end": h.parent_page_end, "scores": h.scores}
 
     def find(who: str, q: Query):
-        question = " ".join(q.question.replace("\0", "").split())
+        try:
+            question = " ".join(q.question.replace("\0", "").split())
+            question.encode()
+        except UnicodeEncodeError:
+            raise HTTPException(422, "The question contains invalid characters") from None
         if not question:
             raise HTTPException(422, "The question is empty")
         types = ["." + t.lower().lstrip(".") for t in q.file_types]

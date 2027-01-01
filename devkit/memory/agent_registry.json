@@ -4,7 +4,9 @@
   "role": "Papers, docs, existing implementations",
   "owns": [
    "docs/RESEARCH.md",
-   "devkit/memory/research_index.json"
+   "devkit/memory/research_index.json",
+   "docs/SKILLS.md",
+   "skills/*"
   ]
  },
  {
@@ -14,7 +16,8 @@
    "docs/ARCHITECTURE.md",
    "devkit/memory/project.json",
    "app/interfaces.py",
-   "app/config.py"
+   "app/config.py",
+   "docs/TECHNOLOGY.md"
   ]
  },
  {
@@ -29,7 +32,8 @@
   "role": "Chunking and embeddings",
   "owns": [
    "app/chunking/*",
-   "app/providers.py"
+   "app/providers.py",
+   "app/ingestion/pipeline.py"
   ]
  },
  {
@@ -61,7 +65,10 @@
   "id": "frontend",
   "role": "Web interface",
   "owns": [
-   "web/*"
+   "web/*",
+   "docs/USER_GUIDE.md",
+   "docs/DEVELOPMENT.md",
+   "tests/e2e_ui.py"
   ]
  },
  {
@@ -71,7 +78,8 @@
    "eval/*",
    "experiments/*",
    "docs/EXPERIMENTS.md",
-   "docs/EVALUATION.md"
+   "docs/EVALUATION.md",
+   "docs/TOKEN_USAGE_REPORT.md"
   ]
  },
  {
@@ -79,7 +87,8 @@
   "role": "Threat model and adversarial tests",
   "owns": [
    "docs/SECURITY.md",
-   "tests/security/*"
+   "tests/security/*",
+   "app/ingestion/sandbox.py"
   ]
  },
  {
@@ -89,7 +98,8 @@
    "tests/unit/*",
    "tests/integration/*",
    "tests/e2e/*",
-   "tests/e2e_ui.py"
+   "tests/e2e_ui.py",
+   "docs/REVIEW.md"
   ]
  },
  {

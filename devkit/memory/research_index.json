@@ -40,8 +40,8 @@
    "bm25",
    "tables"
   ],
-  "finding": "23,088 queries. Recall@5: dense 0.587, BM25 0.644, hybrid RRF 0.695, hybrid + rerank 0.816. HyDE (0.544) and corrective RAG (0.658) both trailed hybrid. Weighted fusion (0.726) beat RRF k=60.",
-  "limits": "Finance only, whole documents rather than chunks, commercial embedder and reranker. Reranked figure appears as both 0.816 and 0.826."
+  "finding": "23,088 queries. Recall@5: dense 0.587, BM25 0.644, hybrid RRF (k=60) 0.695, hybrid + rerank 0.816. RRF with k=10 reached 0.716 and equal-weight score fusion 0.726. HyDE (0.544) and corrective RAG (0.658) trailed hybrid. Reranking 20, 50 and 100 candidates gave 0.458, 0.826 and 0.888.",
+  "limits": "Finance only, whole documents rather than chunks, commercial embedder and reranker. Reranked figure appears as both 0.816 and 0.826 for 50 candidates, unexplained; 0.458 at 20 is below no reranking at all. No per-query latency given."
  },
  {
   "id": "R04",
@@ -104,53 +104,58 @@
   "title": "Sufficient Context: A New Lens on RAG Systems (ICLR 2025)",
   "published": "2024-11",
   "url": "https://arxiv.org/abs/2411.06037",
-  "read": "abstract and excerpts",
+  "read": "methods and results",
   "tags": [
    "generation",
    "abstention",
-   "hallucination"
+   "hallucination",
+   "evaluation"
   ],
-  "finding": "Large models answer well with sufficient context but often answer wrongly instead of declining when it is insufficient. Using a sufficiency signal to guide abstention raised the share of correct answers among those given by 2 to 10%.",
-  "limits": "Full results not read yet."
+  "finding": "Adding retrieval lowered abstention: Claude 3.5 Sonnet 84.1% to 52%, Gemini 1.5 Pro 100% to 18.6%, GPT-4o 34.4% to 31.2%. With insufficient context, the five models in Table 4 still gave wrong answers 15 to 40% of the time. A sufficiency signal plus self-rated confidence raised accuracy among answered questions by 2 to 10%, but not for every model and dataset. Fine-tuning a 7B model to decline did not fix it.",
+  "limits": "Question answering only; older models; sufficiency labeller checked on 115 examples (93% accuracy); retrieval not tuned."
  },
  {
   "id": "R09",
   "title": "DeclineCraft: A RAG Abstention Benchmark",
   "published": "2026-10",
   "url": "https://arxiv.org/abs/2610.28340",
-  "read": "first two thirds of paper",
+  "read": "methods and results, in two parts",
   "tags": [
    "generation",
    "abstention",
    "retrieval",
-   "reranking"
+   "reranking",
+   "evaluation"
   ],
-  "finding": "Single-shot RAG declined correctly 56.4% of the time; iterative RAG fell to 46.4% with similar accuracy (69.3% vs 68.5%). Raising k from 5 to 10 lowered correct abstention from 56.8% to 51.7%. Context-only prompts also caused wrong refusals.",
-  "limits": "One domain (Minecraft Wiki); LLM judges."
+  "finding": "Correct abstention averaged 17.1% without retrieval, 56.4% with single-shot RAG and 46.4% with iterative RAG, at similar accuracy (69.3% vs 68.5%). Raising k from 5 to 10 lowered it from 56.8% to 51.7%. A context-only prompt declined 93 to 99% of unanswerable questions but also 33 to 78% of answerable ones; the authors' looser prompt declined 5 to 19% of answerable ones.",
+  "limits": "One domain (Minecraft Wiki), 1,000 questions; LLM judge, checked against three students (judge-human kappa 0.74, human-human 0.57); one judge model is also a contestant. Some refusals under the strict prompt may be fair, because the needed passage was not always retrieved."
  },
  {
   "id": "R10",
   "title": "Granite Embedding R2 Models",
   "published": "2025-08",
   "url": "https://arxiv.org/abs/2508.21085",
-  "read": "results excerpt",
+  "read": "methods and results",
   "tags": [
-   "embedding"
+   "embedding",
+   "reranking"
   ],
-  "finding": "BEIR average nDCG@10: bge-small-en-v1.5 53.9, e5-small-v2 48.5, granite-embedding-125m-english 55.7.",
-  "limits": "Vendor paper comparing its own models."
+  "finding": "BEIR average nDCG@10 (Table 9): granite-125m-english 52.3, bge-small-en-v1.5 51.7, e5-small-v2 49.0, granite-english-r2 53.1, gte-modernbert-base 55.2. On the separate 10-task MTEB-v2 retrieval average: 55.7, 53.9, 48.5 and 56.4 for the first four. Reranking the top 20 raised BEIR from 53.1 to 55.4 (own reranker) and 56.1 (gte-reranker-modernbert-base).",
+  "limits": "Vendor paper comparing its own models; English only; speed measured on one H100 with IBM documents. Released models are Apache 2.0."
  },
  {
   "id": "R11",
   "title": "A Systematic Investigation of Document Chunking Strategies and Embedding Sensitivity",
   "published": "2026-03",
   "url": "https://arxiv.org/abs/2603.06976",
-  "read": "abstract and excerpts",
+  "read": "methods and results",
   "tags": [
-   "chunking"
+   "chunking",
+   "embedding",
+   "parent-child"
   ],
-  "finding": "36 methods, six domains. Content-aware chunking beat naive fixed-size character splitting (baseline nDCG@5 below 0.244).",
-  "limits": "Full results not read yet. Baseline cuts by character, unlike token-based fixed chunks in R04 and R05."
+  "finding": "36 methods, six domains, five embedders. Groups of two paragraphs led (mean nDCG@5 about 0.459), then sizes adapted to the document (0.441) and LLM-guided (0.415). Fixed 100-character chunks averaged 0.244. Paragraph groups took about 6 s to build; topic-based chunking about 134 s.",
+  "limits": "Retrieval only; an LLM scored relevance; single runs. Fixed baselines were tiny (100 characters or 50 tokens), so size and method are mixed together. No size sweep. Parent-child (500/100) was tested, but its score was not extracted."
  },
  {
   "id": "R12",
@@ -199,5 +204,195 @@
   ],
   "finding": "max_tokens is deprecated and rejected by some reasoning models; use max_completion_tokens.",
   "limits": "Vendor pages change; recheck before relying on details."
+ },
+ {
+  "id": "R16",
+  "title": "OCR Hinders RAG: Evaluating the Cascading Impact of OCR on RAG (OHRBench, ICCV 2025)",
+  "published": "2024-12",
+  "url": "https://arxiv.org/abs/2412.02592",
+  "read": "methods and results",
+  "tags": [
+   "ocr",
+   "ingestion",
+   "pdf",
+   "retrieval"
+  ],
+  "finding": "8,498 questions over 1,261 PDFs. Average retrieval score was 70.0 with perfect text, 59.2 with the best OCR tested and 40.9 with the worst. Overall answer F1 fell from 36.1 to 31.1 with the best. Wrong characters hurt every retriever and model; formatting noise mainly hurt multimodal questions.",
+  "limits": "Questions written by GPT-4o; two retrievers, three LLMs; Tesseract not tested. Per-retriever figures not extracted."
+ },
+ {
+  "id": "R17",
+  "title": "When Good OCR Is Not Enough: Benchmarking OCR Robustness for RAG (ACL 2026 industry track)",
+  "published": "2026-07",
+  "url": "https://aclanthology.org/2026.acl-industry.60.pdf",
+  "read": "methods and results",
+  "tags": [
+   "ocr",
+   "ingestion",
+   "tables",
+   "evaluation"
+  ],
+  "finding": "570 hard industrial documents, 10 OCR systems. Average OCR accuracy ran from 41.7% to 70.6%. Good character accuracy did not ensure good answers: where meaning sat in visual style such as strikethrough, about 83% OCR accuracy gave about 53% answer accuracy.",
+  "limits": "Documents chosen to be hard; answers scored by RAGAS with an LLM; Tesseract not tested."
+ },
+ {
+  "id": "R18",
+  "title": "MIRACL: Making a Multilingual Information Retrieval Corpus Across a Continuum of Languages",
+  "published": "2022-10",
+  "url": "https://arxiv.org/abs/2210.09984",
+  "read": "methods and results",
+  "tags": [
+   "multilingual",
+   "retrieval",
+   "hybrid",
+   "bm25",
+   "fusion"
+  ],
+  "finding": "18 languages, judged by native speakers. Average nDCG@10: BM25 0.393, dense 0.415, equal-weight hybrid 0.578, with no weight tuning. Spanish: 0.319, 0.478, 0.641. Hindi: 0.458, 0.383, 0.616.",
+  "limits": "Query and document share a language; Wikipedia only; 2022 dense model trained on English; judged passages came from similar retrievers; no comparison with RRF."
+ },
+ {
+  "id": "R19",
+  "title": "NeuCLIRBench: evaluation collection for monolingual, cross-language and multilingual retrieval",
+  "published": "2025-11",
+  "url": "https://arxiv.org/abs/2511.14758",
+  "read": "methods and results",
+  "tags": [
+   "multilingual",
+   "retrieval",
+   "reranking",
+   "fusion",
+   "bm25"
+  ],
+  "finding": "nDCG@20, BM25 / RRF of three neural retrievers / best reranker: same language 0.385 / 0.558 / 0.623; across languages 0.429 / 0.590 / 0.654; mixed languages 0.349 / 0.468 / 0.506. BM25 across languages needed translated documents. Several smaller rerankers did not beat the fused run.",
+  "limits": "News in Chinese, Persian, Russian and English; best reranker is a large reasoning model; the fusion excludes BM25."
+ },
+ {
+  "id": "R20",
+  "title": "Lost in the Middle: How Language Models Use Long Contexts (TACL 2024)",
+  "published": "2024",
+  "url": "https://aclanthology.org/2024.tacl-1.9.pdf",
+  "read": "methods and results",
+  "tags": [
+   "context",
+   "generation",
+   "ordering"
+  ],
+  "finding": "With 10, 20 or 30 passages, accuracy was highest when the answer was first or last and lowest in the middle. Going from 20 to 50 retrieved passages added only about 1 to 1.5 points for two models.",
+  "limits": "2023 models; exactly one answer passage placed by hand; per-position accuracies are in a figure and were not extracted."
+ },
+ {
+  "id": "R21",
+  "title": "Do RAG Systems Really Suffer From Positional Bias?",
+  "published": "2025-10",
+  "url": "https://arxiv.org/abs/2505.15561",
+  "read": "methods and results",
+  "tags": [
+   "context",
+   "generation",
+   "ordering",
+   "reranking"
+  ],
+  "finding": "With real retrieval, no passage order reliably beat shuffling. Qwen 2.5 7B with reranked dense search at k=5: best-first 68.5, best-last 71.3, shuffled 71.0; at k=10: 70.2, 71.0, 71.4. Differences were not significant. Over 60% of questions had a strongly misleading passage in the dense top 10.",
+  "limits": "English factoid questions, 256-token chunks, four open models, LLM judge; preprint."
+ },
+ {
+  "id": "R22",
+  "title": "Support Evaluation for the TREC 2024 RAG Track: Comparing Human versus LLM Judges",
+  "published": "2025-04",
+  "url": "https://arxiv.org/abs/2504.15205",
+  "read": "methods and results",
+  "tags": [
+   "evaluation",
+   "judges",
+   "citations"
+  ],
+  "finding": "GPT-4o and human judges gave the same three-level citation support label 56% of the time when people worked from scratch, and 72.1% when people edited the model's label.",
+  "limits": "36 topics; only the first citation per sentence judged. An independent human also agreed poorly with the official label, but on a sample made of disagreements."
+ },
+ {
+  "id": "R23",
+  "title": "ARES: An Automated Evaluation Framework for RAG Systems",
+  "published": "2023-11",
+  "url": "https://arxiv.org/abs/2311.09476",
+  "read": "methods and results",
+  "tags": [
+   "evaluation",
+   "judges",
+   "ragas"
+  ],
+  "finding": "On three sets of real RAG systems, RAGAS ranked systems much as the reference labels did (Kendall tau 0.73 to 0.87), but its labels were right only 21 to 44% of the time for context relevance and 68 to 80% for answer relevance. ARES scored higher and needs about 150 or more human labels.",
+  "limits": "Written by the authors of a competing tool, with a 2023 version of RAGAS; English only; faithfulness figures not extracted."
+ },
+ {
+  "id": "R24",
+  "title": "Drowning in Documents: Consequences of Scaling Reranker Inference (ReNeuIR at SIGIR 2025)",
+  "published": "2024-11",
+  "url": "https://arxiv.org/abs/2411.11767",
+  "read": "methods and results",
+  "tags": [
+   "reranking",
+   "retrieval",
+   "latency"
+  ],
+  "finding": "Rerankers improved Recall@10 at some depth in 85.0% of academic and 88.9% of enterprise experiments. In 53.3% and 44.4% of those, reranking ever more documents ended up worse than no reranking. The deepest setting was best in only 3.3% and 14.8%.",
+  "limits": "Depths run to thousands; per-depth values are in figures; no reranker latency reported. First 100,000 of 129,358 characters read."
+ },
+ {
+  "id": "R25",
+  "title": "HiChunk: hierarchical chunking with auto-merge retrieval",
+  "published": "2025-09",
+  "url": "https://arxiv.org/abs/2509.11552",
+  "read": "methods and results",
+  "tags": [
+   "chunking",
+   "parent-child",
+   "retrieval"
+  ],
+  "finding": "Swapping retrieved children for their parent raised evidence recall from 77.7 to 81.0 on a set where answers span much text (fixed chunks: 74.1). On LongBench the gain was 0.2 points with one model and a 0.3 point loss with another.",
+  "limits": "Preprint; structure came from a fine-tuned LLM, not from headings; the authors made the benchmark (130 documents in the main subset)."
+ },
+ {
+  "id": "R26",
+  "title": "H-RAG at SemEval-2026 Task 8: Hierarchical Parent-Child Retrieval",
+  "published": "2026-05",
+  "url": "https://arxiv.org/abs/2605.00631",
+  "read": "methods and results",
+  "tags": [
+   "chunking",
+   "parent-child",
+   "retrieval",
+   "hybrid"
+  ],
+  "finding": "Searches three-sentence children and passes on whole parent documents. nDCG@5 was 0.473 against the task baseline's 0.45. The dense/keyword weight changed results by less than 0.003.",
+  "limits": "No comparison with flat chunks, so it does not show that parent-child helps. Query rewriting is included. Text and table disagree on the best depth."
+ },
+ {
+  "id": "R27",
+  "title": "The Probabilistic Relevance Framework: BM25 and Beyond (Robertson and Zaragoza)",
+  "published": "2009",
+  "url": "https://staff.city.ac.uk/~sbrp622/papers/foundations_bm25_review.pdf",
+  "read": "methods and results",
+  "tags": [
+   "bm25",
+   "retrieval",
+   "keyword"
+  ],
+  "finding": "Derives BM25. b between 0.5 and 0.8 and k1 between 1.2 and 2 work reasonably well in many settings; the best values depend on the collection and need judged queries. Scores are not calibrated probabilities. BM25F weights fields such as titles before saturation.",
+  "limits": "Theory and TREC experience, before neural retrieval; word order is ignored. Last 1,092 characters not read."
+ },
+ {
+  "id": "R28",
+  "title": "Reciprocal Rank Fusion Outperforms Condorcet and Individual Rank Learning Methods (Cormack, Clarke, Buettcher, SIGIR 2009)",
+  "published": "2009",
+  "url": "https://cormack.uwaterloo.ca/cormacksigir09-rrf.pdf",
+  "read": "methods and results",
+  "tags": [
+   "fusion",
+   "hybrid",
+   "retrieval"
+  ],
+  "finding": "k=60 came from a pilot that fused 30 systems: MAP 0.2072 at k=0, 0.2145 at 60, 0.2146 at 70, 0.2098 at 500. The authors call it near-optimal but not critical. RRF beat Condorcet in all seven comparisons and CombMNZ in six.",
+  "limits": "Fused many keyword-era systems over long lists, not two short ones. CombMNZ, which also uses scores, had higher MAP on TREC 3 and LETOR."
  }
 ]

@@ -5,7 +5,8 @@ Ask questions about your own documents and get answers with checked citations. C
 Works with OpenAI, Anthropic, Google, xAI (Grok), Groq and OpenRouter, or any server that speaks the OpenAI format, including
 local ones such as Ollama. Changing provider means changing settings, not code.
 
-**Status:** working first version. Provider formats are tested against simulated servers; no real provider has been called yet.
+**Status:** complete apart from testing with real models. Provider formats are tested against simulated servers only, and answer quality has
+not been measured.
 
 ## Run
 
@@ -37,7 +38,7 @@ To add an OpenAI-compatible provider, add one line to `PROVIDERS` in `app/provid
 
 ## Files
 
-PDF, DOCX, DOC, PPTX, XLSX, CSV, TXT, Markdown, HTML, JSON, XML, code and images. Scans are read with Tesseract (English by default).
+PDF, DOCX, DOC, PPTX, XLSX, CSV, TXT, Markdown, HTML, JSON, XML, code and images. Scans are read with Tesseract (English by default; set `OCR_LANGUAGES` for others).
 
 ## API
 
@@ -61,8 +62,6 @@ python -m pytest              # no network or keys needed
 python -m eval.run            # retrieval quality
 ```
 
-To try real models without a computer, add keys under Settings > Secrets and variables > Actions, then run **Live evaluation**
-from the Actions tab.
-
-More: [architecture](docs/ARCHITECTURE.md), [research](docs/RESEARCH.md), [evaluation](docs/EVALUATION.md),
+More: [user guide](docs/USER_GUIDE.md), [development](docs/DEVELOPMENT.md), [experiments](docs/EXPERIMENTS.md),
+[performance](docs/PERFORMANCE.md), [technology](docs/TECHNOLOGY.md), [review](docs/REVIEW.md), [architecture](docs/ARCHITECTURE.md), [research](docs/RESEARCH.md), [evaluation](docs/EVALUATION.md),
 [security](docs/SECURITY.md), [agents](docs/AGENT_ARCHITECTURE.md), [to do](TODO.md).

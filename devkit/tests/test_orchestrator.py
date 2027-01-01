@@ -114,5 +114,7 @@ def test_retry_backs_off_passes_focused_error_and_stops():
         assert len(count) == expected
 
 
-def test_checkpoint_lists_blockers():
-    assert "Blocker: needs provider keys" in o.checkpoint()
+def test_checkpoint_lists_blockers(tmp_path):
+    (tmp_path / "project.json").write_text(json.dumps({"phase": "p", "decisions": [], "next": "n"}))
+    (tmp_path / "task_registry.json").write_text(json.dumps([task(status="blocked", blocker="needs a key")]))
+    assert "Blocker: needs a key" in o.checkpoint(tmp_path)

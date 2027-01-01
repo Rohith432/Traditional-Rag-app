@@ -1,0 +1,13 @@
+Model,Type,Power (W),Supply,Inlet (mm),Noise class,Price (INR),Service kit
+KP-110,Garden pump,550,Single phase,25,B,7450,SK-10
+KP-120,Drainage pump,900,Single phase,40,B,11900,SK-12
+KP-120S,Saltwater drainage pump,950,Single phase,40,B,16800,SK-14
+KP-300,Irrigation pump,7500,Three phase,100,C,58200,SK-30
+KP-300D,Diesel irrigation pump,8100,Diesel engine,100,D,91500,SK-33
+KP-90,Aquarium pump,35,Single phase,12,A,1890,SK-09
+KP-210,Booster pump,1300,Single phase,32,A,21300,SK-21
+KP-215,Booster pump with tank,1300,Single phase,32,A,26900,SK-21
+KP-400,Borehole pump,2200,Three phase,50,A,43700,SK-40
+KP-410,Deep borehole pump,4000,Three phase,65,A,66100,SK-41
+KP-500,Fire water pump,15000,Three phase,125,D,148000,SK-50
+KP-60,Hand pump,0,None,32,A,3250,SK-06
