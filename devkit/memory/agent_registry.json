@@ -57,8 +57,7 @@
   "owns": [
    "app/api/*",
    "Dockerfile",
-   "compose.yaml",
-   ".github/*"
+   "compose.yaml"
   ]
  },
  {

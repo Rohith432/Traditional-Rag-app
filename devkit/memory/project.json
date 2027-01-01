@@ -7,7 +7,7 @@
   "Every chunk keeps its document id, page or section, and character offsets.",
   "Edit only the files your agent owns. Keep published interfaces compatible.",
   "An optimization stays only if the held-out benchmark shows a gain.",
-  "Never run models or deploy through GitHub. CI may only run tests with fake models.",
+  "Nothing runs on GitHub: no models, deployment or tests. Run the tests locally before every pull request.",
   "Interfaces in app/interfaces.py and fields in app/config.py are frozen for this round; report a needed change as a blocker."
  ],
  "decisions": [
