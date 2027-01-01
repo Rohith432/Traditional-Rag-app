@@ -65,6 +65,26 @@ class Hit:
     parent_page_end: int | None = None
 
 
+@dataclass(frozen=True)
+class Turn:
+    """One earlier question in a conversation. Kept to understand the next question, never as evidence for an answer."""
+    question: str
+    standalone: str = ""  # the question as it was searched
+    answer: str = ""
+    document_ids: tuple[str, ...] = ()  # documents the answer cited
+
+
+@dataclass(frozen=True)
+class Understood:
+    """What the pipeline does with a question. There is still one search and one answer."""
+    question: str    # as typed
+    standalone: str  # complete without the conversation; this is searched and answered
+    intent: str = "fact"  # fact | how_to | comparison | list | summary | small_talk | unclear
+    rewritten_by: str = ""  # "", "rules" or the model's signature
+    document_ids: tuple[str, ...] = ()  # documents the question names or that the conversation is about
+    assumption: str = ""  # shown to the user when the question could be read another way
+
+
 @dataclass
 class Completion:
     text: str

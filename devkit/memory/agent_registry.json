@@ -6,7 +6,8 @@
    "docs/RESEARCH.md",
    "devkit/memory/research_index.json",
    "docs/SKILLS.md",
-   "skills/*"
+   "skills/*",
+   "docs/research/*"
   ]
  },
  {
@@ -57,7 +58,8 @@
   "owns": [
    "app/api/*",
    "Dockerfile",
-   "compose.yaml"
+   "compose.yaml",
+   "app/api/*"
   ]
  },
  {
@@ -67,7 +69,8 @@
    "web/*",
    "docs/USER_GUIDE.md",
    "docs/DEVELOPMENT.md",
-   "tests/e2e_ui.py"
+   "tests/e2e_ui.py",
+   "docs/OUTPUT_SCHEMAS.md"
   ]
  },
  {
@@ -107,6 +110,24 @@
   "owns": [
    "bench/*",
    "docs/PERFORMANCE.md"
+  ]
+ },
+ {
+  "id": "conversation",
+  "role": "Saved conversations, follow-ups, intent",
+  "owns": [
+   "app/storage/conversations.py",
+   "app/query/*",
+   "tests/unit/test_query.py",
+   "tests/unit/test_conversations.py"
+  ]
+ },
+ {
+  "id": "caching",
+  "role": "Answer and query caching",
+  "owns": [
+   "app/storage/cache.py",
+   "tests/unit/test_cache.py"
   ]
  }
 ]

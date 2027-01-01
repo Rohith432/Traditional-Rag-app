@@ -52,6 +52,12 @@ class Settings:
     context_tokens: int = 4000
     min_similarity: float = 0.0
     requests_per_minute: int = 60
+    rewrite: ModelConfig | None = None  # small model for follow-ups; the answer model is used when empty
+    followups: str = "auto"  # auto | rules | off: whether a follow-up may use a model to complete it
+    history_turns: int = 3
+    conversation_days: int = 90  # saved conversations are deleted after this; 0 keeps them
+    cache: bool = True  # exact repeats of a question, per user
+    cache_hours: int = 24
 
 
 def _model(env: Mapping[str, str], role: str, options: tuple[str, ...]) -> ModelConfig | None:
@@ -70,7 +76,7 @@ def _model(env: Mapping[str, str], role: str, options: tuple[str, ...]) -> Model
         raise ConfigError(f"{role}_BASE_URL is required for provider '{name}'")
     if p.key_required and not key:
         raise ConfigError(f"Set {p.key_env} (or {role}_API_KEY) to use '{name}'")
-    if role.lower() not in p.roles:
+    if ("llm" if role == "REWRITE" else role.lower()) not in p.roles:
         raise ConfigError(f"'{name}' cannot be used for {role}. It supports: {', '.join(p.roles)}")
     for o, kind in (("TEMPERATURE", float), ("MAX_TOKENS", int), ("DIMENSIONS", int), ("BATCH_SIZE", int)):
         if o in options and (raw := env.get(f"{role}_{o}")):
@@ -90,12 +96,12 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         ints = {k: int(env[k.upper()]) for k in
                 ("max_upload_mb", "max_pages", "chunk_tokens", "chunk_overlap", "candidates", "top_k",
                  "context_tokens", "requests_per_minute", "parent_tokens", "semantic_percentile", "parse_timeout",
-                 "parse_memory_mb", "rrf_k") if env.get(k.upper())}
+                 "parse_memory_mb", "rrf_k", "history_turns", "conversation_days", "cache_hours") if env.get(k.upper())}
         similarity = float(env.get("MIN_SIMILARITY") or 0)
         weight = float(env.get("FUSION_WEIGHT") or 0.5)
     except ValueError as e:
         raise ConfigError(f"A numeric setting is invalid: {e}") from None
-    if any(v < (0 if k == "chunk_overlap" else 1) for k, v in ints.items()):
+    if any(v < (0 if k in ("chunk_overlap", "history_turns", "conversation_days") else 1) for k, v in ints.items()):
         raise ConfigError("Numeric settings must be positive")
     limits = {"candidates": (1, 1000), "top_k": (1, 30), "context_tokens": (200, 10**6), "chunk_tokens": (32, 8000),
               "max_upload_mb": (1, 2000), "rrf_k": (1, 1000), "parse_memory_mb": (256, 10**6)}
@@ -118,7 +124,8 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
     s = Settings(
         llm=_model(env, "LLM", ("TEMPERATURE", "MAX_TOKENS")),
         embedding=_model(env, "EMBEDDING", ("DIMENSIONS", "QUERY_PREFIX", "DOCUMENT_PREFIX", "BATCH_SIZE")),
-        rerank=_model(env, "RERANK", ()),
+        rerank=_model(env, "RERANK", ()), rewrite=_model(env, "REWRITE", ("TEMPERATURE", "MAX_TOKENS")),
+        followups=env.get("FOLLOWUPS", "auto"), cache=env.get("CACHE", "on").lower() != "off",
         users=users, auth=auth, data_dir=Path(env.get("DATA_DIR", "data")),
         chunk_strategy=env.get("CHUNK_STRATEGY", "recursive"), min_similarity=similarity,
         fusion=env.get("FUSION", "rrf"), fusion_weight=weight,
@@ -131,6 +138,8 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         raise ConfigError("CHUNK_STRATEGY=semantic needs an embedding model")
     if not re.fullmatch(r"\w+(\+\w+)*", s.ocr_languages):
         raise ConfigError("OCR_LANGUAGES must be Tesseract codes joined with +, such as eng+hin")
+    if s.followups not in ("auto", "rules", "off"):
+        raise ConfigError("FOLLOWUPS must be auto, rules or off")
     if s.fusion not in ("rrf", "weighted") or not 0 <= s.fusion_weight <= 1:
         raise ConfigError("FUSION must be rrf or weighted, with FUSION_WEIGHT from 0 to 1")
     if not 1 <= s.semantic_percentile <= 99 or s.parent_tokens <= s.chunk_tokens:

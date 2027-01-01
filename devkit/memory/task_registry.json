@@ -521,5 +521,201 @@
    "ingestion"
   ],
   "status": "done"
+ },
+ {
+  "id": "T23",
+  "objective": "Research follow-ups, intent, prompts, caching and output schemas",
+  "agent": "research",
+  "kind": "research",
+  "depends_on": [
+   "T17"
+  ],
+  "inputs": [],
+  "outputs": [
+   "docs/research/rag_conversations_prompts_schemas.md"
+  ],
+  "acceptance": [
+   "Primary sources",
+   "Disagreements stated"
+  ],
+  "tags": [
+   "generation"
+  ],
+  "status": "pending"
+ },
+ {
+  "id": "T24",
+  "objective": "Store conversations per user, with deletion that also clears answers built on a deleted document",
+  "agent": "conversation",
+  "kind": "code",
+  "depends_on": [
+   "T22"
+  ],
+  "inputs": [
+   "app/interfaces.py",
+   "app/storage/sqlite.py"
+  ],
+  "outputs": [
+   "app/storage/conversations.py"
+  ],
+  "acceptance": [
+   "No user can reach another's conversation",
+   "Deleting a document removes answers that cited it",
+   "Old conversations expire"
+  ],
+  "tags": [
+   "storage"
+  ],
+  "status": "pending"
+ },
+ {
+  "id": "T25",
+  "objective": "Cache exact repeats of a question per user, and query embeddings, with safe invalidation",
+  "agent": "caching",
+  "kind": "code",
+  "depends_on": [
+   "T22"
+  ],
+  "inputs": [
+   "app/interfaces.py",
+   "app/storage/sqlite.py"
+  ],
+  "outputs": [
+   "app/storage/cache.py"
+  ],
+  "acceptance": [
+   "Any change to the user's documents, models, prompt or settings misses",
+   "Failures and uncited answers are never cached",
+   "Nothing is shared between users"
+  ],
+  "tags": [
+   "storage"
+  ],
+  "status": "pending"
+ },
+ {
+  "id": "T26",
+  "objective": "Turn follow-ups into complete questions and recognise intent, with rules first and at most one small model call",
+  "agent": "conversation",
+  "kind": "code",
+  "depends_on": [
+   "T23"
+  ],
+  "inputs": [
+   "app/interfaces.py"
+  ],
+  "outputs": [
+   "app/query/understand.py"
+  ],
+  "acceptance": [
+   "A complete question is never changed",
+   "A failed rewrite falls back to the typed question",
+   "Intent changes settings only"
+  ],
+  "tags": [
+   "retrieval",
+   "generation"
+  ],
+  "status": "pending"
+ },
+ {
+  "id": "T27",
+  "objective": "Improve the answer prompt: dates, format by intent, stated assumptions; version it",
+  "agent": "generation",
+  "kind": "code",
+  "depends_on": [
+   "T23"
+  ],
+  "inputs": [
+   "app/interfaces.py",
+   "app/generation/generator.py"
+  ],
+  "outputs": [
+   "app/generation/prompts.py",
+   "app/generation/generator.py"
+  ],
+  "acceptance": [
+   "Injection defences kept",
+   "Prompt version is part of the cache key"
+  ],
+  "tags": [
+   "generation",
+   "security"
+  ],
+  "status": "pending"
+ },
+ {
+  "id": "T28",
+  "objective": "Define the machine and human answer schemas and connect everything in the API",
+  "agent": "backend",
+  "kind": "code",
+  "depends_on": [
+   "T23",
+   "T24",
+   "T25"
+  ],
+  "inputs": [
+   "app/api/main.py",
+   "app/interfaces.py"
+  ],
+  "outputs": [
+   "app/api/schema.py",
+   "app/api/main.py"
+  ],
+  "acceptance": [
+   "Published JSON Schema",
+   "Both forms come from one answer",
+   "Existing clients keep working"
+  ],
+  "tags": [
+   "backend"
+  ],
+  "status": "pending"
+ },
+ {
+  "id": "T29",
+  "objective": "Show conversations, follow-ups and the human answer layout",
+  "agent": "frontend",
+  "kind": "code",
+  "depends_on": [
+   "T28"
+  ],
+  "inputs": [],
+  "outputs": [
+   "web/app.js",
+   "web/index.html",
+   "web/style.css"
+  ],
+  "acceptance": [
+   "Works at 375 px and by keyboard",
+   "No HTML injection"
+  ],
+  "tags": [
+   "frontend"
+  ],
+  "status": "pending"
+ },
+ {
+  "id": "T30",
+  "objective": "Independently review and attack the new parts",
+  "agent": "qa",
+  "kind": "debugging",
+  "depends_on": [
+   "T26",
+   "T27",
+   "T28",
+   "T29"
+  ],
+  "inputs": [],
+  "outputs": [
+   "docs/REVIEW.md"
+  ],
+  "acceptance": [
+   "Findings reproduced"
+  ],
+  "tags": [
+   "security"
+  ],
+  "status": "pending"
  }
 ]

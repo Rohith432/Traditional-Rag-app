@@ -1,5 +1,5 @@
 {
- "phase": "Everything that needs no real model is finished",
+ "phase": "Conversations, intent, prompts, caching and output schemas",
  "constraints": [
   "Runtime stays traditional RAG: query, retrieval, context, LLM, answer. No agentic, graph, corrective, self or adaptive RAG.",
   "Never fabricate a source, benchmark or token count. Label estimates.",
@@ -81,7 +81,24 @@
     "security"
    ],
    "decision": "Each file is parsed in a separate, limited process. PDFium crashed the server when two PDFs were read at once."
+  },
+  {
+   "id": "ADR-10",
+   "tags": [
+    "generation",
+    "retrieval",
+    "backend"
+   ],
+   "decision": "Follow-ups are completed before the single search, by rules when possible and by one small model call otherwise. Earlier answers are never evidence. Runtime stays one search and one answer."
+  },
+  {
+   "id": "ADR-11",
+   "tags": [
+    "storage",
+    "backend"
+   ],
+   "decision": "Only exact repeats are cached, per user. Semantic answer caching is not used: a near match can return a wrong answer."
   }
  ],
- "next": "T21 when the owner asks. First compare RRF k=10, weighted fusion and parent-child 512 with the defaults."
+ "next": "Finish T23 to T30, then update pull request 5."
 }
