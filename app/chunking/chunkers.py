@@ -14,7 +14,7 @@ SENTENCE = re.compile(r"(?<=[.!?\u0964\u3002])\s+(?=\S)|\n+")
 
 def count_tokens(text: str) -> int:
     """Provider-neutral estimate: about 4 characters per token in English, 1.5 elsewhere."""
-    wide = sum(ord(c) > 0x24F for c in text)
+    wide = 0 if text.isascii() else sum(ord(c) > 0x24F for c in text)
     return int((len(text) - wide) / 4 + wide / 1.5) + 1
 
 
@@ -130,6 +130,9 @@ def _units(block: Block, base: int, size: int) -> list[Unit]:
     for a, b, ends_paragraph in spans:
         while a < b:
             end = b
+            if b - a > 4 * size:  # no chunk holds more characters; without this, one huge line takes hours
+                space = block.text.rfind(" ", a + 2 * size, a + 4 * size)
+                end = space if space > 0 else a + 4 * size
             while count_tokens(block.text[a:end]) > size:
                 shorter = a + max(1, int((end - a) * 0.9))
                 space = block.text.rfind(" ", a + 1, shorter)

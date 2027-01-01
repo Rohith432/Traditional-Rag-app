@@ -188,3 +188,10 @@ def test_body_lines_shaped_like_a_header_are_kept():
     pages = [[f"Item {p}{n} costs {n} dollars" for n in range(12)] for p in range(5)]
     found = texts(parse("a.pdf", make_pdf(pages)))
     assert all(line in found for p in pages for line in p[1:-1])
+
+
+def test_one_enormous_line_is_split_quickly():
+    import time
+    start = time.perf_counter()
+    text, chunks = chunk_blocks([Block("word " * 1_000_000)])
+    assert time.perf_counter() - start < 20 and chunks[-1].end >= len(text.rstrip())
