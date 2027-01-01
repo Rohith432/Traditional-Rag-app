@@ -36,7 +36,7 @@ Those four support decisions here but should not settle one alone.
 - Strict "context only" prompts also cause refusals of answerable questions [R09], so both error types are measured.
 
 ### Embedding models
-On a BEIR average, bge-small-en-v1.5 scored 53.9 and e5-small-v2 48.5 [R10]. Both are small enough for CPU use.
+The first version uses cloud embeddings. For later local use, bge-small-en-v1.5 averaged 53.9 on BEIR and e5-small-v2 48.5 [R10].
 Published averages only shortlist models; experiment E2 picks one.
 
 ## Existing skills
@@ -65,3 +65,7 @@ shared principle, that a design without retrieval numbers is only a hypothesis, 
 - **R09** [DeclineCraft: A RAG Abstention Benchmark](https://arxiv.org/abs/2610.28340), 2026-10. Read: first two thirds of paper.
 - **R10** [Granite Embedding R2 Models](https://arxiv.org/abs/2508.21085), 2025-08. Read: results excerpt.
 - **R11** [A Systematic Investigation of Document Chunking Strategies and Embedding Sensitivity](https://arxiv.org/abs/2603.06976), 2026-03. Read: abstract and excerpts.
+- **R12** [Gemini API: OpenAI compatibility](https://ai.google.dev/gemini-api/docs/openai), checked 2027-01. Read: reference page.
+- **R13** [Claude docs: embeddings](https://platform.claude.com/docs/en/build-with-claude/embeddings), checked 2027-01. Read: reference page.
+- **R14** [OpenRouter: rerank endpoint](https://openrouter.ai/docs/api/api-reference/rerank/create-rerank.md), checked 2027-01. Read: reference page.
+- **R15** [OpenAI: create chat completion](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create/index.html), checked 2027-01. Read: reference page.

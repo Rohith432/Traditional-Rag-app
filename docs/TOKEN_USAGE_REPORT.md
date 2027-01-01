@@ -4,7 +4,7 @@
 
 ## Estimated context sent per task
 
-`python experiments/context_size.py`, 4 characters per token, over the 13 open tasks:
+`python experiments/context_size.py`, 4 characters per token, over the 13 tasks open at the time:
 
 ```
 A full project: mean 8307, total 107992 over 13 tasks

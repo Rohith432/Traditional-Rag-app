@@ -151,5 +151,53 @@
   ],
   "finding": "36 methods, six domains. Content-aware chunking beat naive fixed-size character splitting (baseline nDCG@5 below 0.244).",
   "limits": "Full results not read yet. Baseline cuts by character, unlike token-based fixed chunks in R04 and R05."
+ },
+ {
+  "id": "R12",
+  "title": "Gemini API: OpenAI compatibility",
+  "published": "checked 2027-01",
+  "url": "https://ai.google.dev/gemini-api/docs/openai",
+  "read": "reference page",
+  "tags": [
+   "providers"
+  ],
+  "finding": "Chat and embeddings work through the OpenAI format at generativelanguage.googleapis.com/v1beta/openai.",
+  "limits": "Vendor pages change; recheck before relying on details."
+ },
+ {
+  "id": "R13",
+  "title": "Claude docs: embeddings",
+  "published": "checked 2027-01",
+  "url": "https://platform.claude.com/docs/en/build-with-claude/embeddings",
+  "read": "reference page",
+  "tags": [
+   "providers"
+  ],
+  "finding": "Anthropic has no embedding model and points to Voyage AI, now served from ai.mongodb.com/v1.",
+  "limits": "Vendor pages change; recheck before relying on details."
+ },
+ {
+  "id": "R14",
+  "title": "OpenRouter: rerank endpoint",
+  "published": "checked 2027-01",
+  "url": "https://openrouter.ai/docs/api/api-reference/rerank/create-rerank.md",
+  "read": "reference page",
+  "tags": [
+   "providers"
+  ],
+  "finding": "POST /rerank takes model, query, documents and top_n; results carry index and relevance_score.",
+  "limits": "Vendor pages change; recheck before relying on details."
+ },
+ {
+  "id": "R15",
+  "title": "OpenAI: create chat completion",
+  "published": "checked 2027-01",
+  "url": "https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create/index.html",
+  "read": "reference page",
+  "tags": [
+   "providers"
+  ],
+  "finding": "max_tokens is deprecated and rejected by some reasoning models; use max_completion_tokens.",
+  "limits": "Vendor pages change; recheck before relying on details."
  }
 ]

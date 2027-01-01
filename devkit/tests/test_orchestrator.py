@@ -115,4 +115,4 @@ def test_retry_backs_off_passes_focused_error_and_stops():
 
 
 def test_checkpoint_lists_blockers():
-    assert "huggingface.co" in o.checkpoint()
+    assert "Blocker: needs provider keys" in o.checkpoint()

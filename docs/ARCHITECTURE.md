@@ -1,6 +1,6 @@
 # Architecture
 
-Status: proposed. Choices marked *provisional* are settled by the experiments below, not by this document.
+Status: built as a first version with cloud models. Choices marked *provisional* are settled by the experiments below, not by this document.
 
 ## Runtime
 
@@ -34,8 +34,8 @@ Cost columns are expected, not measured. "Ours" is filled in by the experiments.
 | B | Recursive chunks + vector | Paragraph nDCG@10 0.500 vs fixed 0.486 (R04) | Needs usable structure | None | not run |
 | C | Semantic chunks + vector | nDCG@10 0.481, below fixed (R04) | Slower indexing for uncertain gain | None | not run |
 | D | BM25 + vector | Recall@5 0.695 (R03) | Fusion needs tuning | Keyword lookup, small | not run |
-| E | Vector + reranking | No isolated figure reviewed | Cannot recover what vector search missed | One model pass per candidate | not run |
-| F | Hybrid + reranking | Recall@5 0.816 (R03) | Slowest on CPU | As E, plus keyword lookup | not run |
+| E | Vector + reranking | No isolated figure reviewed | Cannot recover what vector search missed | One paid call | not run |
+| F | Hybrid + reranking | Recall@5 0.816 (R03) | Slowest, and a third paid call | As E, plus keyword lookup | not run |
 | G | F + metadata filters | No isolated figure reviewed | Wrong metadata hides answers | Small | not run |
 | H | Parent-child | No isolated figure reviewed | Larger prompts | Parent lookup, more tokens | not run |
 
@@ -50,7 +50,7 @@ less than it costs in latency, D is the fallback.
 | ADR-2 | Structure-aware recursive chunks, 512-token cap to start | R04, R05, R06 | E1 |
 | ADR-3 | SQLite with FTS5 and sqlite-vec | One file, atomic deletes, fast enough (below) | More than ~250,000 chunks per owner, or several writers; then Qdrant |
 | ADR-4 | pypdfium2 text, pdfplumber tables, Tesseract OCR | R07; permissive licences | Parser tests on real files |
-| ADR-5 | Small ONNX models through fastembed | No GPU, 2 cores | E2 |
+| ADR-5 | Cloud models first, any provider, chosen in settings | Owner's decision; most vendors share the OpenAI format (R12, R14) | Cost, privacy or offline use; local servers already fit the same interface |
 | ADR-6 | FastAPI and plain modules, no RAG framework | The pipeline is a dozen steps; each must be swappable and measurable | Integrations we would otherwise rewrite |
 | ADR-7 | One LLM call; citations checked in code; abstention allowed | R08, R09 | Generation experiments |
 | ADR-8 | Python retrieval metrics are the gate; RAGAS is secondary | LLM judges can be wrong | Agreement with human labels |
@@ -70,9 +70,9 @@ FAISS is 3 to 5 times faster, but needs separate code to keep text, permissions 
 
 ## Modules
 
-`app/` holds `ingestion`, `chunking`, `embedding`, `storage`, `retrieval`, `generation`, `api`; `web/` is the
-interface and `eval/` the benchmark. Parser, Chunker, Embedder, Store, Reranker and LLM are typed interfaces set by
-configuration. T03 freezes those contracts before module work begins.
+`app/` holds `ingestion`, `chunking`, `storage`, `retrieval`, `generation`, `api` and `providers.py`; `web/` is the
+interface and `eval/` the benchmark. Embedder, Reranker and LLM are typed interfaces in `app/interfaces.py`, chosen by
+settings. Vectors are stored per embedding model, so switching models never mixes incompatible vectors.
 
 ## Experiments
 

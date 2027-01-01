@@ -59,7 +59,7 @@
   "tags": [
    "architecture"
   ],
-  "status": "pending"
+  "status": "done"
  },
  {
   "id": "T04",
@@ -71,8 +71,9 @@
   ],
   "inputs": [],
   "outputs": [
-   "eval/corpus.json",
-   "eval/questions.json"
+   "eval/corpus/handbook.md",
+   "eval/questions.json",
+   "eval/run.py"
   ],
   "acceptance": [
    "Each question has expected answer and source passages",
@@ -81,7 +82,7 @@
   "tags": [
    "evaluation"
   ],
-  "status": "pending"
+  "status": "done"
  },
  {
   "id": "T05",
@@ -96,8 +97,8 @@
   ],
   "inputs": [],
   "outputs": [
-   "experiments/registry.jsonl",
-   "docs/EXPERIMENTS.md"
+   "docs/EXPERIMENTS.md",
+   "docs/EVALUATION.md"
   ],
   "acceptance": [
    "Configurations A to H measured",
@@ -107,7 +108,8 @@
    "evaluation",
    "retrieval"
   ],
-  "status": "pending"
+  "status": "blocked",
+  "blocker": "needs provider keys and a harder evaluation set"
  },
  {
   "id": "T06",
@@ -129,7 +131,7 @@
   "tags": [
    "ingestion"
   ],
-  "status": "pending"
+  "status": "done"
  },
  {
   "id": "T07",
@@ -144,16 +146,17 @@
    "app/chunking/chunkers.py"
   ],
   "acceptance": [
-   "Offsets reproduce the chunk text exactly"
+   "Offsets reproduce the chunk text exactly",
+   "Remaining: semantic and parent-child strategies"
   ],
   "tags": [
    "chunking"
   ],
-  "status": "pending"
+  "status": "in_progress"
  },
  {
   "id": "T08",
-  "objective": "Integrate local embedding models with caching",
+  "objective": "Integrate model providers behind one interface, cloud first",
   "agent": "embedding",
   "kind": "code",
   "depends_on": [
@@ -161,7 +164,7 @@
   ],
   "inputs": [],
   "outputs": [
-   "app/embedding/fastembed.py"
+   "app/providers.py"
   ],
   "acceptance": [
    "Model version stored with each vector"
@@ -169,8 +172,7 @@
   "tags": [
    "embedding"
   ],
-  "status": "blocked",
-  "blocker": "huggingface.co is not reachable from the workspace"
+  "status": "done"
  },
  {
   "id": "T09",
@@ -194,7 +196,7 @@
    "storage",
    "reranking"
   ],
-  "status": "pending"
+  "status": "done"
  },
  {
   "id": "T10",
@@ -215,7 +217,7 @@
    "generation",
    "security"
   ],
-  "status": "pending"
+  "status": "done"
  },
  {
   "id": "T11",
@@ -238,7 +240,7 @@
   "tags": [
    "backend"
   ],
-  "status": "pending"
+  "status": "done"
  },
  {
   "id": "T12",
@@ -250,7 +252,9 @@
   ],
   "inputs": [],
   "outputs": [
-   "web/index.html"
+   "web/index.html",
+   "web/app.js",
+   "web/style.css"
   ],
   "acceptance": [
    "Works at 375 px wide"
@@ -258,7 +262,7 @@
   "tags": [
    "frontend"
   ],
-  "status": "pending"
+  "status": "done"
  },
  {
   "id": "T13",
@@ -279,7 +283,7 @@
   "tags": [
    "security"
   ],
-  "status": "pending"
+  "status": "done"
  },
  {
   "id": "T14",
@@ -293,15 +297,16 @@
   "inputs": [],
   "outputs": [
    "tests/integration/test_api.py",
-   "tests/e2e/test_ui.py"
+   "tests/e2e_ui.py"
   ],
   "acceptance": [
-   "All failure cases in the brief covered"
+   "All failure cases in the brief covered",
+   "Remaining: very large files and database interruption"
   ],
   "tags": [
    "backend"
   ],
-  "status": "pending"
+  "status": "in_progress"
  },
  {
   "id": "T15",

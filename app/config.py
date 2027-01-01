@@ -1,0 +1,100 @@
+"""Settings, read once from environment variables. See .env.example."""
+from __future__ import annotations
+
+import os
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+
+
+class ConfigError(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class ModelConfig:
+    provider: str
+    model: str
+    api_key: str = field(default="", repr=False)
+    base_url: str = ""
+    options: tuple[tuple[str, str], ...] = ()
+
+    def option(self, name: str, default: str = "") -> str:
+        return dict(self.options).get(name, default)
+
+
+@dataclass(frozen=True)
+class Settings:
+    llm: ModelConfig | None = None
+    embedding: ModelConfig | None = None
+    rerank: ModelConfig | None = None
+    users: dict[str, str] = field(default_factory=dict, repr=False)  # key -> user
+    auth: bool = True
+    data_dir: Path = Path("data")
+    max_upload_mb: int = 25
+    max_pages: int = 1000
+    chunk_tokens: int = 512
+    chunk_overlap: int = 64
+    chunk_strategy: str = "recursive"
+    candidates: int = 30
+    top_k: int = 6
+    context_tokens: int = 4000
+    min_similarity: float = 0.0
+    requests_per_minute: int = 60
+
+
+def _model(env: Mapping[str, str], role: str, options: tuple[str, ...]) -> ModelConfig | None:
+    from app.providers import PROVIDERS
+    name, model = env.get(f"{role}_PROVIDER", "").strip().lower(), env.get(f"{role}_MODEL", "").strip()
+    if not name and not model:
+        return None
+    if not name or not model:
+        raise ConfigError(f"Set both {role}_PROVIDER and {role}_MODEL, or neither")
+    if name not in PROVIDERS:
+        raise ConfigError(f"Unknown {role}_PROVIDER '{name}'. Choose from: {', '.join(PROVIDERS)}")
+    p = PROVIDERS[name]
+    base = (env.get(f"{role}_BASE_URL") or p.base_url).rstrip("/")
+    key = env.get(f"{role}_API_KEY") or env.get(p.key_env, "")
+    if not base:
+        raise ConfigError(f"{role}_BASE_URL is required for provider '{name}'")
+    if p.key_required and not key:
+        raise ConfigError(f"Set {p.key_env} (or {role}_API_KEY) to use '{name}'")
+    if role.lower() not in p.roles:
+        raise ConfigError(f"'{name}' cannot be used for {role}. It supports: {', '.join(p.roles)}")
+    opts = tuple((o.lower(), env[f"{role}_{o}"]) for o in options if env.get(f"{role}_{o}"))
+    return ModelConfig(name, model, key, base, opts)
+
+
+def load_settings(env: Mapping[str, str] | None = None) -> Settings:
+    env = os.environ if env is None else env
+    try:
+        ints = {k: int(env[k.upper()]) for k in
+                ("max_upload_mb", "max_pages", "chunk_tokens", "chunk_overlap", "candidates", "top_k",
+                 "context_tokens", "requests_per_minute") if env.get(k.upper())}
+        similarity = float(env.get("MIN_SIMILARITY") or 0)
+    except ValueError as e:
+        raise ConfigError(f"A numeric setting is invalid: {e}") from None
+    if any(v < (0 if k == "chunk_overlap" else 1) for k, v in ints.items()):
+        raise ConfigError("Numeric settings must be positive")
+    auth = env.get("RAG_AUTH", "on").lower() != "off"
+    users: dict[str, str] = {}
+    for pair in filter(None, (p.strip() for p in env.get("RAG_API_KEYS", "").split(","))):
+        user, sep, key = pair.partition(":")
+        if not sep or not user or len(key) < 16:
+            raise ConfigError("RAG_API_KEYS must be user:key pairs, with keys of at least 16 characters")
+        if key in users:
+            raise ConfigError("Two users in RAG_API_KEYS share the same key")
+        users[key] = user
+    if auth and not users:
+        raise ConfigError("Set RAG_API_KEYS (user:key,user2:key2), or RAG_AUTH=off for a private machine")
+    s = Settings(
+        llm=_model(env, "LLM", ("TEMPERATURE", "MAX_TOKENS")),
+        embedding=_model(env, "EMBEDDING", ("DIMENSIONS", "QUERY_PREFIX", "DOCUMENT_PREFIX", "BATCH_SIZE")),
+        rerank=_model(env, "RERANK", ()),
+        users=users, auth=auth, data_dir=Path(env.get("DATA_DIR", "data")),
+        chunk_strategy=env.get("CHUNK_STRATEGY", "recursive"), min_similarity=similarity, **ints)
+    if s.chunk_overlap >= s.chunk_tokens // 2:
+        raise ConfigError("CHUNK_OVERLAP must be less than half of CHUNK_TOKENS")
+    if s.chunk_strategy not in ("recursive", "fixed"):
+        raise ConfigError("CHUNK_STRATEGY must be 'recursive' or 'fixed'")
+    return s

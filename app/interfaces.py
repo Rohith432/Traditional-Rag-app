@@ -1,0 +1,87 @@
+"""Contracts between modules. Implementations can be swapped without touching callers."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Protocol
+
+
+@dataclass(frozen=True)
+class Block:
+    """One piece of a parsed document, in reading order."""
+    text: str
+    page: int | None = None
+    section: str = ""
+    kind: str = "text"  # text | table | code
+    header: str = ""    # table header, repeated as context for every chunk of the table
+
+
+@dataclass
+class Parsed:
+    blocks: list[Block]
+    warnings: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class Chunk:
+    """text == document_text[start:end], always. context is extra text used only for search."""
+    text: str
+    start: int
+    end: int
+    index: int
+    context: str = ""
+    section: str = ""
+    page_start: int | None = None
+    page_end: int | None = None
+    kind: str = "text"
+
+    @property
+    def search_text(self) -> str:
+        return f"{self.context}\n{self.text}" if self.context else self.text
+
+
+@dataclass
+class Hit:
+    chunk_id: int
+    document_id: str
+    filename: str
+    text: str
+    section: str
+    page_start: int | None
+    page_end: int | None
+    start: int
+    end: int
+    context: str = ""
+    content_hash: str = ""
+    scores: dict[str, float] = field(default_factory=dict)
+
+
+@dataclass
+class Completion:
+    text: str
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    truncated: bool = False
+
+
+class Embedder(Protocol):
+    signature: str  # changes whenever vectors stop being comparable
+
+    def embed(self, texts: list[str], kind: str) -> list[list[float]]:
+        """kind is 'document' or 'query'."""
+
+
+class Reranker(Protocol):
+    signature: str
+
+    def rerank(self, query: str, texts: list[str]) -> list[float]:
+        """One relevance score per text, in input order."""
+
+
+class LLM(Protocol):
+    signature: str
+
+    def complete(self, system: str, user: str) -> Completion: ...
+
+
+class ProviderError(Exception):
+    """A model provider failed. The message is safe to show: it never contains the key."""

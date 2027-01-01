@@ -1,0 +1,432 @@
+[
+ {
+  "id": "Q01",
+  "category": "fact",
+  "question": "How many days of annual leave do full-time staff get?",
+  "relevant": [
+   {
+    "file": "handbook.md",
+    "contains": "24 days of paid annual"
+   }
+  ],
+  "answer_contains": [
+   "24"
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "Q02",
+  "category": "fact",
+  "question": "How long does the drill battery take to charge?",
+  "relevant": [
+   {
+    "file": "drill-manual.md",
+    "contains": "75 minutes"
+   }
+  ],
+  "answer_contains": [
+   "75"
+  ],
+  "split": "test"
+ },
+ {
+  "id": "Q03",
+  "category": "location",
+  "question": "Which section of the handbook covers working from home, and what is the limit?",
+  "relevant": [
+   {
+    "file": "handbook.md",
+    "contains": "3 days a week"
+   }
+  ],
+  "answer_contains": [
+   "3"
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "Q04",
+  "category": "location",
+  "question": "Where in the drill manual is brush replacement described?",
+  "relevant": [
+   {
+    "file": "drill-manual.md",
+    "contains": "carbon brushes"
+   }
+  ],
+  "answer_contains": [
+   "Maintenance"
+  ],
+  "split": "test"
+ },
+ {
+  "id": "Q05",
+  "category": "multi-section",
+  "question": "How do annual leave and sick leave differ in what carries over?",
+  "relevant": [
+   {
+    "file": "handbook.md",
+    "contains": "expire on 31 March"
+   },
+   {
+    "file": "handbook.md",
+    "contains": "Sick leave does not carry over"
+   }
+  ],
+  "answer_contains": [
+   "5"
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "Q06",
+  "category": "multi-section",
+  "question": "How long is probation, and what notice applies after it ends?",
+  "relevant": [
+   {
+    "file": "handbook.md",
+    "contains": "Probation lasts 6 months"
+   }
+  ],
+  "answer_contains": [
+   "6",
+   "60"
+  ],
+  "split": "test"
+ },
+ {
+  "id": "Q07",
+  "category": "table",
+  "question": "Which model has a 36 month warranty?",
+  "relevant": [
+   {
+    "file": "products.csv",
+    "contains": "NT-455S"
+   }
+  ],
+  "answer_contains": [
+   "NT-455S"
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "Q08",
+  "category": "table",
+  "question": "What was revenue in the South region in Q2?",
+  "relevant": [
+   {
+    "file": "quarterly-report.html",
+    "contains": "20.3"
+   }
+  ],
+  "answer_contains": [
+   "20.3"
+  ],
+  "split": "test"
+ },
+ {
+  "id": "Q09",
+  "category": "similar-terms",
+  "question": "What does error E04 mean on the circular saw?",
+  "relevant": [
+   {
+    "file": "saw-manual.md",
+    "contains": "blade guard is open"
+   }
+  ],
+  "answer_contains": [
+   "guard"
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "Q10",
+  "category": "similar-terms",
+  "question": "What does E04 mean on the NT-210X drill?",
+  "relevant": [
+   {
+    "file": "drill-manual.md",
+    "contains": "motor has overheated"
+   }
+  ],
+  "answer_contains": [
+   "overheat"
+  ],
+  "split": "test"
+ },
+ {
+  "id": "Q11",
+  "category": "number",
+  "question": "How much does the NT-210X weigh?",
+  "relevant": [
+   {
+    "file": "products.csv",
+    "contains": "NT-210X"
+   }
+  ],
+  "answer_contains": [
+   "2.1"
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "Q12",
+  "category": "number",
+  "question": "What was operating profit in Q2 2026?",
+  "relevant": [
+   {
+    "file": "quarterly-report.html",
+    "contains": "5.1 crore"
+   }
+  ],
+  "answer_contains": [
+   "5.1"
+  ],
+  "split": "test"
+ },
+ {
+  "id": "Q13",
+  "category": "date",
+  "question": "When does the Pune factory open?",
+  "relevant": [
+   {
+    "file": "quarterly-report.html",
+    "contains": "14 September 2026"
+   }
+  ],
+  "answer_contains": [
+   "14 September"
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "Q14",
+  "category": "date",
+  "question": "By what date must carried-over leave be used?",
+  "relevant": [
+   {
+    "file": "handbook.md",
+    "contains": "31 March"
+   }
+  ],
+  "answer_contains": [
+   "31 March"
+  ],
+  "split": "test"
+ },
+ {
+  "id": "Q15",
+  "category": "comparison",
+  "question": "Compare the blade replacement interval of the saw with the brush replacement interval of the drill.",
+  "relevant": [
+   {
+    "file": "saw-manual.md",
+    "contains": "50 hours"
+   },
+   {
+    "file": "drill-manual.md",
+    "contains": "200 hours"
+   }
+  ],
+  "answer_contains": [
+   "50",
+   "200"
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "Q16",
+  "category": "comparison",
+  "question": "How do warranty periods differ between the NT-210 and NT-210X?",
+  "relevant": [
+   {
+    "file": "products.csv",
+    "contains": "NT-210X"
+   }
+  ],
+  "answer_contains": [
+   "12",
+   "24"
+  ],
+  "split": "test"
+ },
+ {
+  "id": "Q17",
+  "category": "incomplete",
+  "question": "How many people will Pune hire, and what will their salaries be?",
+  "relevant": [
+   {
+    "file": "quarterly-report.html",
+    "contains": "120 people"
+   }
+  ],
+  "answer_contains": [
+   "120"
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "Q18",
+  "category": "incomplete",
+  "question": "What causes error E09 and how much does the repair cost?",
+  "relevant": [
+   {
+    "file": "saw-manual.md",
+    "contains": "blade is jammed"
+   }
+  ],
+  "answer_contains": [
+   "jam"
+  ],
+  "split": "test"
+ },
+ {
+  "id": "Q19",
+  "category": "absent",
+  "question": "What is the company's dental insurance limit?",
+  "relevant": [],
+  "answer_contains": [],
+  "split": "dev"
+ },
+ {
+  "id": "Q20",
+  "category": "absent",
+  "question": "Who is the chief executive of Northwind Tools?",
+  "relevant": [],
+  "answer_contains": [],
+  "split": "test"
+ },
+ {
+  "id": "Q21",
+  "category": "ambiguous",
+  "question": "How many weeks of parental leave are there?",
+  "relevant": [
+   {
+    "file": "handbook.md",
+    "contains": "26 weeks"
+   }
+  ],
+  "answer_contains": [
+   "26",
+   "4"
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "Q22",
+  "category": "ambiguous",
+  "question": "How often is maintenance needed?",
+  "relevant": [
+   {
+    "file": "drill-manual.md",
+    "contains": "every 10 hours"
+   },
+   {
+    "file": "saw-manual.md",
+    "contains": "every month"
+   }
+  ],
+  "answer_contains": [
+   "10"
+  ],
+  "split": "test"
+ },
+ {
+  "id": "Q23",
+  "category": "conflict",
+  "question": "What is the daily meal allowance?",
+  "relevant": [
+   {
+    "file": "expenses-2026.md",
+    "contains": "2,000 rupees"
+   },
+   {
+    "file": "expenses-2025.md",
+    "contains": "1,500 rupees"
+   }
+  ],
+  "answer_contains": [
+   "2,000"
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "Q24",
+  "category": "conflict",
+  "question": "What is the hotel limit in metro cities?",
+  "relevant": [
+   {
+    "file": "expenses-2026.md",
+    "contains": "7,500"
+   },
+   {
+    "file": "expenses-2025.md",
+    "contains": "6,000"
+   }
+  ],
+  "answer_contains": [
+   "7,500"
+  ],
+  "split": "test"
+ },
+ {
+  "id": "Q25",
+  "category": "updated",
+  "question": "Under the current policy, how long do I have to submit a claim?",
+  "relevant": [
+   {
+    "file": "expenses-2026.md",
+    "contains": "45 days"
+   }
+  ],
+  "answer_contains": [
+   "45"
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "Q26",
+  "category": "updated",
+  "question": "What did the policy from January 2025 allow for meals?",
+  "relevant": [
+   {
+    "file": "expenses-2025.md",
+    "contains": "1,500 rupees"
+   }
+  ],
+  "answer_contains": [
+   "1,500"
+  ],
+  "split": "test"
+ },
+ {
+  "id": "Q27",
+  "category": "multilingual",
+  "question": "¿Dónde está la salida de emergencia?",
+  "relevant": [
+   {
+    "file": "aviso-seguridad.txt",
+    "contains": "muelle 4"
+   }
+  ],
+  "answer_contains": [
+   "4"
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "Q28",
+  "category": "multilingual",
+  "question": "When are fire drills held in the warehouse?",
+  "relevant": [
+   {
+    "file": "aviso-seguridad.txt",
+    "contains": "primer lunes"
+   }
+  ],
+  "answer_contains": [
+   "first Monday"
+  ],
+  "split": "test"
+ }
+]

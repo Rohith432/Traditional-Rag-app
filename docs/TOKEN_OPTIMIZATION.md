@@ -22,6 +22,6 @@
 
 ## For the RAG application
 
-Parsing, embedding and reranking run locally, so only the final answer uses paid tokens. Unchanged files are not
-embedded again. Top-k and context size are tuned for accuracy first: a cheaper setting is kept only if held-out recall,
+Parsing and keyword search run locally. Embedding, optional reranking and the answer are paid calls. Unchanged text is
+not embedded again on re-index or replace, and nothing is sent to the answer model when no passage matches. Top-k and context size are tuned for accuracy first: a cheaper setting is kept only if held-out recall,
 correctness and citation accuracy do not drop.
