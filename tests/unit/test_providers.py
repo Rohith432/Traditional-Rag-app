@@ -136,3 +136,16 @@ def test_local_server_needs_no_key():
     cfg = load_settings({"RAG_AUTH": "off", "LLM_PROVIDER": "ollama", "LLM_MODEL": "m"}).llm
     make_llm(cfg, **http).complete("s", "u")
     assert "authorization" not in seen[0].headers
+
+
+@pytest.mark.parametrize("reason,finish", [("stop", "stop"), ("length", "length"), ("eos", "stop"), ("content_filter", "refusal"),
+                                           ("something_new", "other"), (None, "stop")])
+def test_finish_reasons(reason, finish):
+    _, http = server({"choices": [{"message": {"content": "hi"}, "finish_reason": reason}]})
+    assert make_llm(configure("LLM", "openrouter"), **http).complete("s", "u").finish == finish
+
+
+def test_a_full_context_window_counts_as_cut_off():
+    _, http = server({"content": [{"type": "text", "text": "hi"}], "stop_reason": "model_context_window_exceeded"})
+    done = make_llm(configure("LLM", "anthropic"), **http).complete("s", "u")
+    assert done.finish == "length" and done.truncated

@@ -15,6 +15,8 @@ from app.storage.sqlite import Store
 log = logging.getLogger(__name__)
 RRF_K = 60
 MAX_FETCH = 4096  # the most sqlite-vec returns
+ANY_LENGTH = 2 ** 62
+PASSAGE_COST = 30  # tokens around each passage in the prompt
 WIDER = {"list": 12, "comparison": 12}  # answers spread over more passages than a single fact
 
 
@@ -63,6 +65,22 @@ def share(ranked: list, document: Callable, cover: list[str], places: int) -> li
         turn.append(seen[name] if name in cover and seen[name] < fair else fair)
         seen[name] += 1
     return [ranked[i] for i in sorted(range(len(ranked)), key=turn.__getitem__)[:places]]
+
+
+def _once(hits: list[Hit]) -> list[Hit]:
+    """Chunks of one document in reading order, without the text that one shares with the chunk before it."""
+    out, end = [], 0
+    for h in hits:
+        text = h.text[end - h.start:].lstrip("\n") if end > h.start else h.text
+        if text.strip():
+            out.append(replace(h, text=text, start=h.end - len(text), parent_text="", parent_start=None, parent_end=None,
+                               parent_page_start=None, parent_page_end=None))
+            end = h.end
+    return out
+
+
+def _cost(hits: list[Hit]) -> int:
+    return sum(count_tokens(h.context) + PASSAGE_COST + count_tokens(h.text) for h in hits)  # as select() counts it
 
 
 class Retriever:
@@ -145,21 +163,38 @@ class Retriever:
         return out
 
     def whole(self, owner: str, document_id: str, budget: int) -> Retrieval | None:
-        """Every chunk of a document in reading order, without the text that neighbours share. None if it does not fit."""
-        out, end, used = Retrieval([], []), 0, 0
+        """Every chunk of a document in reading order, without the text that neighbours share. None if it is too long, and
+        no hits if there is no such document."""
+        out = Retrieval([], [])
         with _timed(out, "read_document"):
-            for h in self.store.hits(owner, self.store.chunk_ids(owner, document_id, 4 * max(0, budget))):
-                text = h.text[end - h.start:].lstrip("\n") if end > h.start else h.text
-                if not text.strip():
-                    continue
-                used += count_tokens(h.context) + 30 + count_tokens(text)  # as select() counts it
-                if used > budget:
-                    return None
-                out.hits.append(replace(h, text=text, start=h.end - len(text), parent_text="", parent_start=None,
-                                        parent_end=None, parent_page_start=None, parent_page_end=None))
-                end = h.end
+            ids = self.store.chunk_ids(owner, document_id, 4 * max(0, budget))
+            if not ids and self.store.chunk_ids(owner, document_id, ANY_LENGTH):
+                return None
+            out.hits = _once(self.store.hits(owner, ids))
         out.candidates = out.hits
-        return out if out.hits else None
+        return out if _cost(out.hits) <= budget or not out.hits else None
+
+    def spread(self, owner: str, document_id: str, budget: int) -> Retrieval:
+        """Passages spaced evenly over a document, the first and last included, in reading order and within the budget."""
+        out = Retrieval([], [])
+        with _timed(out, "read_document"):
+            ids = self.store.chunk_ids(owner, document_id, ANY_LENGTH)
+            low, high = 1, min(len(ids), max(1, budget // PASSAGE_COST))
+            while ids and low <= high:
+                n = (low + high) // 2
+                hits = _once(self.store.hits(owner, [ids[i * (len(ids) - 1) // max(1, n - 1)] for i in range(n)]))
+                if _cost(hits) <= budget:
+                    out.hits, low = hits, n + 1
+                else:
+                    high = n - 1
+            if ids and not out.hits:  # not even one fits whole
+                h = self.store.hits(owner, ids[:1])[0]
+                room = len(h.text)
+                while room and _cost(hits := _once([replace(h, text=h.text[:room], end=h.start + room)])) > budget:
+                    room = room * 3 // 4
+                out.hits = hits if room else []
+        out.candidates = out.hits
+        return out
 
     def _different(self, owner: str, pool: int, need: int, first: dict[str, int] | None, cover: list[str],
                    search) -> list[tuple[int, float]]:

@@ -394,5 +394,67 @@
   ],
   "finding": "k=60 came from a pilot that fused 30 systems: MAP 0.2072 at k=0, 0.2145 at 60, 0.2146 at 70, 0.2098 at 500. The authors call it near-optimal but not critical. RRF beat Condorcet in all seven comparisons and CombMNZ in six.",
   "limits": "Fused many keyword-era systems over long lists, not two short ones. CombMNZ, which also uses scores, had higher MAP on TREC 3 and LETOR."
+ },
+ {
+  "id": "R29",
+  "title": "MTRAG-UN: multi-turn RAG benchmark",
+  "published": "2026-02",
+  "url": "https://arxiv.org/html/2602.23184v1",
+  "read": "extract; details in docs/research/rag_conversations_prompts_schemas.md",
+  "tags": [
+   "conversation",
+   "followups"
+  ],
+  "finding": "Completing a follow-up before search raised Recall@5 from 0.39 to 0.52 on questions that need context.",
+  "limits": "One benchmark; numbers not checked against the PDF."
+ },
+ {
+  "id": "R30",
+  "title": "Semantic cache error rates",
+  "published": "2026-11",
+  "url": "https://arxiv.org/pdf/2611.40702",
+  "read": "extract; details in docs/research/rag_conversations_prompts_schemas.md",
+  "tags": [
+   "caching"
+  ],
+  "finding": "Near-match caching gave 34.3% wrong answers at similarity 0.80 and 4.66% at 0.97.",
+  "limits": "Web search queries; the authors say absolute rates are overstated."
+ },
+ {
+  "id": "R31",
+  "title": "Adaptive-RAG",
+  "published": "2024-03",
+  "url": "https://arxiv.org/pdf/2403.14403",
+  "read": "extract; details in docs/research/rag_conversations_prompts_schemas.md",
+  "tags": [
+   "intent"
+  ],
+  "finding": "The class 'no retrieval needed' was recognised least reliably, at 30.52%.",
+  "limits": "Small classifier; old model."
+ },
+ {
+  "id": "R32",
+  "title": "Context-only instruction pilot",
+  "published": "2026-11",
+  "url": "https://arxiv.org/pdf/2611.33428",
+  "read": "extract; details in docs/research/rag_conversations_prompts_schemas.md",
+  "tags": [
+   "prompt",
+   "generation"
+  ],
+  "finding": "One added rule cut unsupported claims about uncovered parts from 0.71 to 0.00 and from 0.90 to 0.06 on two models.",
+  "limits": "30 cases."
+ },
+ {
+  "id": "R33",
+  "title": "Claude docs: citations",
+  "published": "checked 2027-01",
+  "url": "https://platform.claude.com/docs/en/build-with-claude/citations",
+  "read": "extract; details in docs/research/rag_conversations_prompts_schemas.md",
+  "tags": [
+   "schema"
+  ],
+  "finding": "Citations and structured output cannot be requested together.",
+  "limits": "Vendor page; may change."
  }
 ]

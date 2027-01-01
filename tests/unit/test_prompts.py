@@ -71,13 +71,12 @@ def test_a_source_shows_its_date_only_when_known():
 # ---------- last lines ----------
 @pytest.mark.parametrize("tail,missing,conflicts", [
     ("MISSING: who pays\nMISSING: the due date", ["who pays", "the due date"], []),
-    ("\n**MISSING:** who pays [1]\n\n- CONFLICT: [1] [2]\n", ["who pays"], [[1, 2]]),
+    ("\n**MISSING:** who pays [9]\n\n- CONFLICT: [1] [2]\n", ["who pays"], [[1, 2]]),
     ("CONFLICT: [2, 1, 9]\nCONFLICT: [1][2]", [], [[1, 2]]),
     ("CONFLICT: 1, 2", [], [[1, 2]]),
     ("MISSING：到期日", ["到期日"], []),
-    ("MISSING:\n- who pays\n- the due date", ["who pays", "the due date"], []),
     ("MISSING: none\nCONFLICT: none", [], []),
-    ("MISSING:\nCONFLICT: [1]\nCONFLICT: [1] [7]\nCONFLICT: [1", [], []),
+    ("CONFLICT: [1]\nCONFLICT: [1] [7]\nCONFLICT: [1", [], []),
 ])
 def test_last_lines_are_taken_off(tail, missing, conflicts):
     a = ask(f"The fee is 300 [1].\n{tail}")

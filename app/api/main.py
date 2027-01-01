@@ -19,7 +19,7 @@ from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, Resp
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.schema import SCHEMAS, Answer, Problem, human, published
@@ -31,8 +31,8 @@ from app.ingestion.parsers import ParseError, check_type
 from app.ingestion.pipeline import Ingestor
 from app.interfaces import Hit, Issue, ProviderError, Understood
 from app.providers import make_embedder, make_llm, make_reranker, make_rewriter
-from app.query.understand import understand
-from app.retrieval.pipeline import Retriever, settings_for
+from app.query.understand import summary_topic, understand
+from app.retrieval.pipeline import Retrieval, Retriever, settings_for
 from app.storage.cache import AnswerCache, cacheable
 from app.storage.conversations import ConversationError, Conversations, LimitError
 from app.storage.sqlite import Busy, Duplicate, Store
@@ -47,10 +47,6 @@ HEADERS = {"X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Refe
 
 FIXED = {"small_talk": ("small_talk", "Hello. Ask me anything about your documents, and I will answer with the passages I used."),
          "unclear": ("needs_clarification", "What would you like to know about? Name a topic or a document, and I will search for it.")}
-
-
-# "Summarise this", as opposed to "summarise our leave rules", which can be searched.
-WHOLE = re.compile(r"^\W*(?:please |can you |could you )*\w+ (?:me )?(?:this|it|that|the (?:document|file|pdf|report)|everything)\b[^a-z]*(?:for me|please)?\W*$", re.I)
 
 
 class Query(BaseModel):
@@ -72,6 +68,12 @@ class Title(BaseModel):
     title: str = Field(min_length=1, max_length=120)
 
 
+def problem(status: int, detail: str, kind: str = "about:blank", request_id: str = "", errors=(), headers=None) -> JSONResponse:
+    body = Problem(type=kind, title=HTTPStatus(status).phrase, status=status, detail=detail, instance=f"/requests/{request_id}",
+                   errors=list(errors))
+    return JSONResponse(body.model_dump(), status, headers, media_type="application/problem+json")
+
+
 class BodyGuard:
     """Check the key and the size before any of the body is stored. Chunked bodies have no honest length, so refuse them."""
 
@@ -83,15 +85,16 @@ class BodyGuard:
             return await self.app(scope, receive, send)
         headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope["headers"]}
         length = headers.get("content-length", "")
-        problem = None
+        refused = None
         if "transfer-encoding" in headers or not (length.isascii() and length.isdigit()):
-            problem = 411, "Content-Length is required, and chunked uploads are not accepted"
+            refused = 411, "Content-Length is required, and chunked uploads are not accepted"
         elif not self.allowed(headers.get("authorization", "")):
-            problem = 401, "A valid access key is required"
+            refused = 401, "A valid access key is required"
         elif int(length) > self.max_bytes:
-            problem = 413, f"Uploads are limited to {self.max_bytes // 1024 // 1024} MB in total"
-        if problem:
-            response = JSONResponse({"detail": problem[1]}, problem[0], HEADERS | {"Connection": "close"})
+            refused = 413, f"Uploads are limited to {self.max_bytes // 1024 // 1024} MB in total"
+        if refused:
+            rid = uuid.uuid4().hex[:12]
+            response = problem(*refused, request_id=rid, headers=HEADERS | {"Connection": "close", "X-Request-ID": rid})
             return await response(scope, receive, send)
         seen = 0
 
@@ -127,7 +130,7 @@ def create_app(settings: Settings | None = None, llm=None, embedder=None, rerank
     logging.getLogger("httpx").setLevel(logging.WARNING)
     s = settings or load_settings()
     store = Store(s.data_dir)
-    conversations, cache = Conversations(store), AnswerCache(store, s.cache_hours)
+    conversations, cache = Conversations(store, s.conversation_days), AnswerCache(store, s.cache_hours)
     rewriter = rewriter or (llm if llm and s.followups == "auto" else make_rewriter(s))
     llm, embedder = llm or make_llm(s.llm), embedder or make_embedder(s.embedding)
     reranker = reranker or make_reranker(s.rerank)
@@ -156,7 +159,11 @@ def create_app(settings: Settings | None = None, llm=None, embedder=None, rerank
     async def guard(request: Request, call_next):
         start, rid = time.perf_counter(), uuid.uuid4().hex[:12]
         request.state.id = rid
-        response = await call_next(request)
+        try:
+            response = await call_next(request)
+        except Exception:
+            log.exception("%s failed", rid)
+            response = failed(request, 500, "Something went wrong on the server. Try again.", "/problems/internal")
         for k, v in HEADERS.items():
             if not (k == "Content-Security-Policy" and request.url.path == "/docs"):
                 response.headers.setdefault(k, v)
@@ -165,24 +172,22 @@ def create_app(settings: Settings | None = None, llm=None, embedder=None, rerank
                  (time.perf_counter() - start) * 1000)
         return response
 
-    def problem(request: Request, status: int, detail: str, kind: str = "about:blank", errors=(), headers=None):
-        body = Problem(type=kind, title=HTTPStatus(status).phrase, status=status, detail=detail,
-                       instance=f"/requests/{getattr(request.state, 'id', '')}", errors=list(errors))
-        return JSONResponse(body.model_dump(), status, headers, media_type="application/problem+json")
+    def failed(request: Request, status: int, detail: str, kind: str = "about:blank", **more):
+        return problem(status, detail, kind, getattr(request.state, "id", ""), **more)
 
     @app.exception_handler(ProviderError)
     async def provider_error(request: Request, e: ProviderError):
         log.warning("provider error: %s", e)
-        return problem(request, 502, f"The model provider failed. {e}", "/problems/provider-failed")
+        return failed(request, 502, f"The model provider failed. {e}", "/problems/provider-failed")
 
     @app.exception_handler(StarletteHTTPException)
     async def http_error(request: Request, e: StarletteHTTPException):
-        return problem(request, e.status_code, str(e.detail), headers=e.headers)
+        return failed(request, e.status_code, str(e.detail), headers=e.headers)
 
     @app.exception_handler(RequestValidationError)
     async def invalid(request: Request, e: RequestValidationError):
         errors = [{"field": ".".join(map(str, x["loc"][1:])), "message": x["msg"]} for x in e.errors()]
-        return problem(request, 422, "; ".join(f"{x['field']}: {x['message']}" for x in errors)[:500], "/problems/invalid-request", errors)
+        return failed(request, 422, "; ".join(f"{x['field']}: {x['message']}" for x in errors)[:500], "/problems/invalid-request", errors=errors)
 
     def identify(authorization: str) -> str | None:
         if not s.auth:
@@ -338,7 +343,7 @@ def create_app(settings: Settings | None = None, llm=None, embedder=None, rerank
             raise HTTPException(409, str(e)) from None
         return conversations.recent(who, conversation_id, s.history_turns) if s.followups != "off" else []
 
-    def save(who: str, q: Query, out: dict, version: int):
+    def save(who: str, q: Query, out: dict, version: int, related: list[str] = ()):
         """Keep the turn. A full or deleted conversation must not cost the user the answer."""
         try:
             target = q.conversation_id
@@ -347,7 +352,7 @@ def create_app(settings: Settings | None = None, llm=None, embedder=None, rerank
                 target = conversations.create(who, shorten(out["question"], 80, placeholder="…") or out["question"][:80])
             stored = {k: v for k, v in out.items() if k not in ("debug", "conversation_id", "turn_id")}
             turn = conversations.add_turn(who, target, out["question"], out["standalone_question"], stored,
-                                          list(dict.fromkeys(x["document_id"] for x in out["sources"] if x["used"])), version)
+                                          list(dict.fromkeys(x["document_id"] for x in out["sources"] if x["used"])), version, related)
             if turn is None:
                 raise LimitError("the conversation or a document it uses was deleted meanwhile")
             out["conversation_id"], out["turn_id"] = target, turn
@@ -372,15 +377,19 @@ def create_app(settings: Settings | None = None, llm=None, embedder=None, rerank
         base = {"request_id": request.state.id, "question": question, "standalone_question": question}
         # An answer to a follow-up depends on the conversation, so only questions without one are looked up.
         key = None
-        if s.cache and not q.debug and not history:
+        if s.cache and not history:
             key = cache.key(who, question, cache_parts | q.model_dump(include={"document_ids", "file_types", "top_k", "mode", "rerank"}))
-            if q.use_cache and (found := cache.get(who, key)):  # without it, the new answer replaces the old one
+            if not q.use_cache:
+                cache.forget(who, key)  # the old answer must not come back, even if the new one is not kept
+            elif not q.debug and (found := cache.get(who, key)):
                 out = found | base | {"cached": True, "timings_ms": {"total": ms(start)}}
                 store.audit(who, "ask", status=out["status"], model=llm.signature, cached=True)
                 if q.conversation_id:
                     save(who, q, out, version)
                 return reply(q, out)
 
+        # Text of these may be in the completed question, so this turn goes when one of them goes.
+        related = conversations.linked(who, q.conversation_id, s.history_turns) if history else []
         library = [{"id": d["id"], "filename": d["filename"]} for d in store.list(who) if d["chunk_count"]]
         before = time.perf_counter()
         u = understand(question, history, library, rewriter, s.followups)
@@ -391,16 +400,16 @@ def create_app(settings: Settings | None = None, llm=None, embedder=None, rerank
             if len(library) == 1:
                 u = changed(u, document_ids=(library[0]["id"],), assumption=f"Summarising {library[0]['filename']}, your only document.")
                 base["assumption"] = u.assumption
-            elif library and WHOLE.search(u.standalone):
+            elif library and not summary_topic(u.standalone):
                 fixed = "needs_clarification", "Which document should I summarise? Give its name, or choose it in the list."
         if fixed:
             status, text = fixed
             out = Answer(status=status, answer=text, timings_ms=timings | {"total": ms(start)}, **base).model_dump()
             if q.conversation_id:
-                save(who, q, out, version)
+                save(who, q, out, version, [*related, *u.document_ids])
             return reply(q, out)
 
-        r, budget, notes = gather(who, q, u)
+        r, budget, notes = gather(who, q, u, library)
         sources = select(r.hits, budget)
         before = time.perf_counter()
         a = generate(llm, question, sources, intent=u.intent, standalone=u.standalone, assumption=u.assumption)
@@ -415,10 +424,10 @@ def create_app(settings: Settings | None = None, llm=None, embedder=None, rerank
             "sources": [source(h, n, n in a.citations) for n, h in enumerate(sources, 1)], "model": llm.signature,
             "usage": usage, "timings_ms": timings, "cached": False, "conversation_id": None, "turn_id": None, "debug": None}
         store.audit(who, "ask", status=a.status, model=llm.signature, intent=u.intent, **usage)
-        if key and cacheable(out):
+        if key and not q.debug and cacheable(out):
             cache.put(who, key, out, version)
         if q.conversation_id:
-            save(who, q, out, version)
+            save(who, q, out, version, [*related, *u.document_ids])
         if q.debug:
             out["debug"] = {"query": u.standalone, "intent": u.intent, "rewritten_by": u.rewritten_by, "topic_changed": u.topic_changed,
                             "mode": q.mode, "system_prompt": prompts.system(u.intent), "prompt": a.prompt,
@@ -426,22 +435,26 @@ def create_app(settings: Settings | None = None, llm=None, embedder=None, rerank
                             "candidates": [source(h, n, False) for n, h in enumerate(r.candidates, 1)]}
         return reply(q, out)
 
-    def gather(who: str, q: Query, u: Understood):
+    def gather(who: str, q: Query, u: Understood, library: list[dict]):
         """One search, directed by what was asked. Returns the hits, how much text may be sent, and notes for the user."""
-        # A document that was only guessed must not hide the answer if the guess is wrong, so a plain question searches all.
-        guessed = u.assumption and u.intent not in ("summary", "comparison")
-        types, named = file_types(q), q.document_ids or ([] if guessed else list(u.document_ids))
+        types, named = file_types(q), q.document_ids or list(u.document_ids)
+        names = {d["id"]: d["filename"] for d in library}
         wide = u.intent in ("list", "comparison", "summary")
         budget = max(s.context_tokens, s.wide_context_tokens) if wide else s.context_tokens
-        notes = []
         if u.intent == "summary" and len(named) == 1:
-            if found := retriever.whole(who, named[0], budget):
-                return found, budget, notes
-            notes.append("The document is too long to read whole, so this summary uses only its best matching passages")
-        top_k = q.top_k or settings_for(u.intent, s.top_k)
+            name = names.get(named[0], "")
+            if not name or types and Path(name).suffix.lower() not in types:
+                return Retrieval([], []), budget, []
+            if (found := retriever.whole(who, named[0], budget)) is not None:
+                return found, budget, []
+            return retriever.spread(who, named[0], budget), budget, [
+                "The document is too long to read whole, so this summary is based on passages from across it"]
         cover = named if u.intent == "comparison" and len(named) > 1 else []
-        found = retriever.retrieve(who, u.standalone, top_k, named, types, q.mode, q.rerank, cover=cover)
-        return found, budget, notes
+        found = retriever.retrieve(who, u.standalone, q.top_k or settings_for(u.intent, s.top_k), named, types, q.mode, q.rerank,
+                                   cover=cover)
+        present = {h.document_id for h in select(found.hits, budget)}
+        absent = [names[d] for d in cover if d in names and d not in present]
+        return found, budget, [f"Nothing relevant was found in {', '.join(absent)}, so this comparison may be one-sided"] if absent else []
 
     # ---------- saved conversations ----------
     @app.get("/api/conversations")
@@ -454,7 +467,10 @@ def create_app(settings: Settings | None = None, llm=None, embedder=None, rerank
             raise HTTPException(404, "Conversation not found")
         for turn in found["turns"]:
             stored = turn.pop("response")
-            out = stored and Answer.model_validate(stored).model_dump(exclude={"debug"})
+            try:
+                out = stored and Answer.model_validate(stored).model_dump(exclude={"debug"})
+            except ValidationError:  # saved by a version this one cannot read: only this turn is lost
+                out, turn["removed"] = None, "unreadable"
             turn["machine"] = out if format != "human" else None
             turn["human"] = human(out).model_dump() if out and format != "machine" else None
         return found
@@ -464,9 +480,10 @@ def create_app(settings: Settings | None = None, llm=None, embedder=None, rerank
         try:
             if not conversations.rename(who, conversation_id, body.title):
                 raise HTTPException(404, "Conversation not found")
+            title = next(c["title"] for c in conversations.list(who) if c["id"] == conversation_id)
         except ConversationError as e:
             raise HTTPException(422, str(e)) from None
-        return {"id": conversation_id, "title": body.title}
+        return {"id": conversation_id, "title": title}
 
     @app.delete("/api/conversations/{conversation_id}", status_code=204)
     def delete_conversation(who: Limited, conversation_id: str):

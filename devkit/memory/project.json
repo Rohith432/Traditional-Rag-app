@@ -1,5 +1,5 @@
 {
- "phase": "Conversations, intent, prompts, caching and output schemas",
+ "phase": "Conversations, intent, prompts, caching and output schemas are built and reviewed",
  "constraints": [
   "Runtime stays traditional RAG: query, retrieval, context, LLM, answer. No agentic, graph, corrective, self or adaptive RAG.",
   "Never fabricate a source, benchmark or token count. Label estimates.",
@@ -113,8 +113,8 @@
     "retrieval",
     "generation"
    ],
-   "decision": "Intent is found by rules and only raises or directs retrieval or changes the format. When unsure, search with the defaults. Unclear questions get an answer with a stated assumption; the app asks back only when there is nothing to search for."
+   "decision": "Intent is found by rules. It may widen retrieval, limit a summary or comparison to clearly named documents, change the format, or skip the search for greetings and empty requests. When unsure, search everything with the defaults. The app asks back only when there is nothing to search for, or a summary names no document."
   }
  ],
- "next": "Finish T23 to T30, then update pull request 5."
+ "next": "T21 when the owner asks. Compare prompt versions 1 and 2, and check follow-up completion with a small model."
 }

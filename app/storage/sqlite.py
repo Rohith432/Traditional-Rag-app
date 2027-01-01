@@ -10,6 +10,7 @@ import sqlite3
 import time
 import unicodedata
 import uuid
+from collections.abc import Callable
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -44,7 +45,8 @@ CREATE INDEX IF NOT EXISTS conversations_owner ON conversations(owner);
 CREATE TABLE IF NOT EXISTS turns(
   n INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE,
   conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE, owner TEXT NOT NULL,
-  question TEXT NOT NULL, standalone TEXT NOT NULL, response TEXT, cited TEXT NOT NULL, removed TEXT, created REAL NOT NULL);
+  question TEXT NOT NULL, standalone TEXT NOT NULL, response TEXT, cited TEXT NOT NULL, removed TEXT, created REAL NOT NULL,
+  removed_at INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS turns_conversation ON turns(conversation_id);
 CREATE TABLE IF NOT EXISTS turn_documents(
   document_id TEXT NOT NULL, turn INTEGER NOT NULL REFERENCES turns(n) ON DELETE CASCADE,
@@ -60,9 +62,13 @@ KEYWORDS = """CREATE VIRTUAL TABLE {} USING fts5(words, tokenize="porter unicode
 ADDED = {"chunks": {"parent_start": "INTEGER", "parent_end": "INTEGER", "parent_page_start": "INTEGER",
                     "parent_page_end": "INTEGER", "parent_hash": "TEXT"},
          # columns newer than the first release
-         "documents": {"replaced_at": "INTEGER NOT NULL DEFAULT 0", "dated": "TEXT NOT NULL DEFAULT ''"}}
+         "documents": {"replaced_at": "INTEGER NOT NULL DEFAULT 0", "dated": "TEXT NOT NULL DEFAULT ''"},
+         "turns": {"removed_at": "INTEGER NOT NULL DEFAULT 0"}}
 PUBLIC = ("id", "filename", "file_type", "size", "status", "error", "warnings", "version", "embedding",
           "chunk_count", "created", "updated", "file_hash", "parser_version", "dated")
+# Otherwise FTS5 only marks deleted words, and they stay in the file. Older versions rebuild the index instead.
+FORGETS_WORDS = sqlite3.sqlite_version_info >= (3, 42)
+REBUILD_SHARE = 50  # removing more than 1/50 of an index word by word takes longer than rebuilding it
 STOPWORDS = set("a an and are as at be by do does did for from has have how i in is it of on or that the their "
                 "there this to was were what when where which who whom why will with".split())
 
@@ -90,6 +96,7 @@ class Store:
         self.files = folder / "files"
         self.files.mkdir(parents=True, exist_ok=True)
         self.path = folder / "rag.db"
+        self.on_removal: list[Callable[[str], None]] = []  # called with the owner once old text is gone
         with self._db() as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(SCHEMA)
@@ -101,6 +108,8 @@ class Store:
                         db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
                         if name == "parent_hash":
                             self._describe_parents(db)
+                        if name == "removed_at":  # answers removed earlier kept their completed question
+                            db.execute("UPDATE turns SET standalone=question WHERE removed IS NOT NULL")
             db.execute("DROP TABLE IF EXISTS chunks_fts")  # the single index of earlier versions
             for row in db.execute("SELECT DISTINCT owner FROM chunks").fetchall():
                 self._keyword_table(db, row["owner"])
@@ -227,6 +236,7 @@ class Store:
             self._changed(db, doc["owner"], document_id, "replaced" if new else None)
         if new:
             self.file_path(document_id, doc["file_hash"]).unlink(missing_ok=True)
+            self._removed(doc["owner"])
         return True
 
     def fail(self, document_id: str, message: str):
@@ -247,9 +257,22 @@ class Store:
             self._changed(db, owner, document_id, "deleted")
         for path in self.files.glob(f"{document_id}-*"):
             path.unlink(missing_ok=True)
+        self._removed(owner)
         return True
 
     # ---------- what was built on the documents ----------
+    def _removed(self, owner: str):
+        for forget in self.on_removal:
+            forget(owner)
+        self.empty_log()
+
+    def empty_log(self):
+        """The write-ahead log still holds deleted text. If a reader is in the way, the last connection to close
+        empties it."""
+        with self._db() as db:
+            db.execute("PRAGMA busy_timeout=1000")
+            db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
+
     @staticmethod
     def library_version(db, owner: str) -> int:
         row = db.execute("SELECT version FROM library WHERE owner=?", (owner,)).fetchone()
@@ -265,15 +288,29 @@ class Store:
         """Call inside the transaction that changes a document. removed says why its old text must be forgotten."""
         self.raise_library_version(db, owner)
         if removed:
-            db.execute("UPDATE documents SET replaced_at=? WHERE id=?", (self.library_version(db, owner), document_id))
-            db.execute("UPDATE turns SET response=NULL,standalone=question,removed=? WHERE owner=? AND response IS NOT NULL AND n IN"
-                       " (SELECT turn FROM turn_documents WHERE document_id=?)", (removed, owner, document_id))
+            version = self.library_version(db, owner)
+            db.execute("UPDATE documents SET replaced_at=? WHERE id=?", (version, document_id))
+            db.execute("UPDATE turns SET response=NULL,standalone=question,removed=?,removed_at=? WHERE owner=?"
+                       " AND response IS NOT NULL AND n IN (SELECT turn FROM turn_documents WHERE document_id=?)",
+                       (removed, version, owner, document_id))
 
     def _clear(self, db, document_id: str):
+        doc = db.execute("SELECT owner,count(*) n FROM chunks WHERE document_id=?", (document_id,)).fetchone()
+        if not doc["n"]:
+            return
         mine = "(SELECT id FROM chunks WHERE document_id=?)"
-        for row in db.execute("SELECT name FROM vector_tables UNION ALL SELECT name FROM keyword_tables WHERE owner="
-                              "(SELECT owner FROM documents WHERE id=?)", (document_id,)).fetchall():
+        for row in db.execute("SELECT name FROM vector_tables").fetchall():
             db.execute(f"DELETE FROM {row['name']} WHERE rowid IN {mine}", (document_id,))
+        fts = self._keyword_table(db, doc["owner"])
+        total = db.execute(f"SELECT count(*) FROM {fts}_docsize").fetchone()[0]
+        rebuild = not FORGETS_WORDS or doc["n"] * REBUILD_SHARE > total
+        if rebuild and FORGETS_WORDS:
+            db.execute(f"INSERT INTO {fts}({fts},rank) VALUES('secure-delete',0)")
+        db.execute(f"DELETE FROM {fts} WHERE rowid IN {mine}", (document_id,))
+        if rebuild:
+            db.execute(f"INSERT INTO {fts}({fts}) VALUES('rebuild')")
+        if rebuild and FORGETS_WORDS:
+            db.execute(f"INSERT INTO {fts}({fts},rank) VALUES('secure-delete',1)")
         db.execute("DELETE FROM chunks WHERE document_id=?", (document_id,))
 
     def get(self, owner: str, document_id: str) -> dict | None:
@@ -327,6 +364,10 @@ class Store:
             db.execute("INSERT OR IGNORE INTO keyword_tables VALUES(?,?)", (owner, name))
             db.execute(f"INSERT INTO {name}(rowid,words) SELECT id, split_unspaced(CASE context WHEN '' THEN"
                        " text ELSE context||char(10)||text END) FROM chunks WHERE owner=?", (owner,))
+        if FORGETS_WORDS and not db.execute(f"SELECT 1 FROM {name}_config WHERE k='secure-delete' AND v=1").fetchone():
+            db.execute(f"INSERT INTO {name}({name},rank) VALUES('secure-delete',1)")
+            if old:  # words of documents deleted before this option was on
+                db.execute(f"INSERT INTO {name}({name}) VALUES('rebuild')")
         return name
 
     @staticmethod

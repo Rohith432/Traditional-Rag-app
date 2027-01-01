@@ -98,6 +98,8 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
                 ("max_upload_mb", "max_pages", "chunk_tokens", "chunk_overlap", "candidates", "top_k",
                  "context_tokens", "requests_per_minute", "parent_tokens", "semantic_percentile", "parse_timeout",
                  "parse_memory_mb", "rrf_k", "history_turns", "conversation_days", "cache_hours", "wide_context_tokens") if env.get(k.upper())}
+        if "context_tokens" in ints and "wide_context_tokens" not in ints:
+            ints["wide_context_tokens"] = ints["context_tokens"]  # a limit chosen for a small model holds for every question
         similarity = float(env.get("MIN_SIMILARITY") or 0)
         weight = float(env.get("FUSION_WEIGHT") or 0.5)
     except ValueError as e:

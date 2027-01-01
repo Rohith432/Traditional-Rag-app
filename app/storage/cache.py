@@ -23,8 +23,9 @@ class AnswerCache:
 
     def __init__(self, store: Store, hours: float):
         self.store, self.seconds = store, hours * 3600
-        self.vectors: dict[str, OrderedDict[tuple[str, str], array]] = defaultdict(OrderedDict)
+        self.vectors: dict[str, OrderedDict[str, array]] = defaultdict(OrderedDict)
         self.lock = Lock()
+        store.on_removal.append(self._forget_vectors)  # a completed question can repeat text of a removed document
 
     @staticmethod
     def key(owner: str, question: str, parts: dict) -> str:
@@ -42,7 +43,10 @@ class AnswerCache:
             row = db.execute("SELECT response FROM cached_answers WHERE owner=? AND key=? AND created>? AND created<=?"
                              " AND version=(SELECT coalesce(max(version),0) FROM library WHERE owner=?)",
                              (owner, key, now - self.seconds, now, owner)).fetchone()
-        return json.loads(row["response"]) if row else None
+        try:
+            return json.loads(row["response"]) if row else None
+        except ValueError:
+            return None
 
     def put(self, owner: str, key: str, response: dict, version: int) -> bool:
         """False if the library changed since version was read. Call only when cacheable(response)."""
@@ -58,27 +62,36 @@ class AnswerCache:
                        " (SELECT n FROM cached_answers WHERE owner=? ORDER BY n DESC LIMIT ?)", (owner, owner, ANSWERS))
         return True
 
+    def forget(self, owner: str, key: str):
+        with self.store._db() as db:
+            db.execute("DELETE FROM cached_answers WHERE owner=? AND key=?", (owner, key))
+
     def clear(self, owner: str):
         """Also raises the library version, so an answer being written now is not kept afterwards."""
         with self.store._db() as db:
             db.execute("BEGIN IMMEDIATE")
             self.store.raise_library_version(db, owner)
+        self._forget_vectors(owner)
+
+    def _forget_vectors(self, owner: str):
         with self.lock:
             self.vectors.pop(owner, None)
 
-    # Per user, so a fast reply never shows that someone else asked the same thing.
+    # Per user, so a fast reply never shows that someone else asked the same thing. Questions are kept only as hashes.
     def vector(self, owner: str, signature: str, text: str) -> list[float] | None:
+        key = sha(json.dumps([signature, text]))
         with self.lock:
             mine = self.vectors.get(owner, {})
-            if (found := mine.get((signature, text))) is None:
+            if (found := mine.get(key)) is None:
                 return None
-            mine.move_to_end((signature, text))
+            mine.move_to_end(key)
             return found.tolist()
 
     def put_vector(self, owner: str, signature: str, text: str, vector: list[float]):
+        key = sha(json.dumps([signature, text]))
         with self.lock:
             mine = self.vectors[owner]
-            mine[signature, text] = array("d", vector)
-            mine.move_to_end((signature, text))
+            mine[key] = array("d", vector)
+            mine.move_to_end(key)
             if len(mine) > VECTORS:
                 mine.popitem(last=False)

@@ -23,30 +23,47 @@ KINDS = [re.compile(rf"\b(?:{cue})[ \t:|(]*", re.I) for cue in (
     r"|(?:última actualización|actualizad[oa])(?: el)?",
     r"(?:dated|issued|published|approved|signed)(?: on)?|(?:version|edition)(?: v?[\d.]+)?(?:,| of| dated)?|meeting of|date(?= ?:)")]
 DOCUMENT = (r"(?:policy|document|schedule|version|edition|handbook|guide|manual|agreement|contract|procedure|rules|terms|"
-            r"notice|report|plan|standard|revision)")
-ITSELF = re.compile(rf"(?:(?:this|these) (?:[\w-]+ ){{0,3}}|the )?{DOCUMENT}\b[\w ,.-]{{0,20}}", re.I)
-OTHER = re.compile(r"\b(?:replac\w*|supersed\w*|previous\w*|former\w*|old|older|earlier|amend\w*|reemplaza|sustituye)\b", re.I)
+            r"notice|report|plan|standard|revision|minutes|instructions|regulations|catalogue|pol[ií]tica|gu[ií]a|normas|"
+            r"reglamento)")
+NUMBERED = r"(?:[\s,]+(?:version|edition|v?\d[\d.]*))*"
+ITSELF = re.compile(rf"(?:(?:this|these) (?:(?!(?:the|an?|our|your|their|to|of|on|under)\b)[\w-]+ ){{0,3}})?{DOCUMENT}{NUMBERED}"
+                    r"(?:,? (?:is|are|was|were|has been|comes|came))?[\s,:(–-]*", re.I)
+TITLE = re.compile(rf"(?P<before>.*)\b{DOCUMENT}{NUMBERED}(?: (?:for|to|in)\b[^,.;]*(?=[,.(:–-]))?[\s,.:(–-]*", re.I)
+OTHER = re.compile(r"\b(?:replac\w*|supersed\w*|previous\w*|former\w*|old|older|earlier|"
+                   r"amend\w*|addend\w*|reemplaza|sustituye)\b", re.I)
+ANOTHER = re.compile(r"\b(?:to|on|of|about|under|re|regarding|against|with|per|from|see|a|al|del?|sobre)\b", re.I)
+# What may follow the date. Anything else, as in "Effective 1 July 2017, GST replaced VAT", is about something else.
+REST = re.compile(r"(?:T?\s?\d\d:\d\d\S*)?(?: (?:(?:until|to|through|by|after|and (?:replaces|supersedes)|hasta|por)"
+                  r"(?: [^\s,]+){0,6}|(?:for|para)(?: [^\s,]+){1,3}))?"
+                  r"(?:,? version [\d.]+|, [A-Z]\w+(?: [A-Z]\w+)?)?\s*(?:$|[.;)|\n]| [-–—] )")
+NAME_OF_OTHER = re.compile(r"(?<![a-z])(?:due|until|till|deadline|expir\w*|response|reply|addendum|amendment|to)(?![a-z])", re.I)
 
 
 def document_date(text: str, filename: str) -> str:
     """YYYY-MM-DD, or "" when the document gives no clear date for itself."""
-    head = text[:HEAD + 40].lstrip()
+    head = re.sub(r"(?<!\n)\n(?=[a-záéíóúñ])", " ", text[:HEAD + 200].lstrip())  # a sentence that goes on in the next line
     title = head.find("\n") if "\n" in head else len(head)
     for cue in KINDS:
         found = set()
         for m in cue.finditer(head, 0, HEAD):
-            if (d := DATE.match(head, m.end())) and _about_itself(head, m.start(), title):
+            if (d := DATE.match(head, m.end())) and REST.match(head, d.end()) and _about_itself(head, m, title):
                 found.add(_read(d))
         if found:
             return found.pop() if len(found) == 1 else ""
     names = {_iso(m[1], m[3], m[4]) for m in IN_NAME.finditer(filename)}
-    return names.pop() if len(names) == 1 else ""
+    return names.pop() if len(names) == 1 and not NAME_OF_OTHER.search(filename) else ""
 
 
-def _about_itself(head: str, at: int, title: int) -> bool:
+def _about_itself(head: str, cue: re.Match, title: int) -> bool:
     """In the title, at the start of a sentence, or after words such as "This policy is"."""
+    at = cue.start()
+    if at < title or at == title + 1 and cue[0].lower().startswith("dated"):  # the title can run over two lines
+        before = head[:at].strip(" \t\n#*_>(-")
+        named = TITLE.fullmatch(before)
+        return not before or len(before) < 150 and bool(named) and not (
+            OTHER.search(before) or ANOTHER.search(named["before"]))
     before = re.split(r"\n|[.!?;|]\s", head[:at])[-1].strip(" \t#*_>(-")
-    return not OTHER.search(before) and (not before or at < min(title, 150) or bool(ITSELF.fullmatch(before)))
+    return not before or not OTHER.search(before) and bool(ITSELF.fullmatch(before))
 
 
 def _read(m: re.Match) -> str:

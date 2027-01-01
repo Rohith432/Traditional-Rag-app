@@ -136,7 +136,8 @@ class AnthropicChat:
 
 
 FINISH = {"stop": "stop", "end_turn": "stop", "stop_sequence": "stop", None: "stop", "length": "length",
-          "max_tokens": "length", "refusal": "refusal"}
+          "max_tokens": "length", "model_context_window_exceeded": "length", "model_length": "length", "refusal": "refusal",
+          "eos": "stop", "eos_token": "stop"}  # some self-hosted servers
 
 
 def _completion(cfg, text, reason, usage, in_key, out_key) -> Completion:

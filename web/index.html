@@ -32,6 +32,7 @@
 <main id="ask" hidden>
   <div class="row" id="new-row" hidden><button type="button" class="new">New conversation</button></div>
   <section id="thread" aria-label="Questions and results"></section>
+  <section id="failed" aria-label="Questions that failed"></section>
   <p id="empty" class="muted"></p>
   <form id="ask-form">
     <div class="row">
@@ -43,7 +44,7 @@
       <label class="check"><input type="checkbox" id="debug"> Show steps</label>
     </div>
     <label for="question" class="sr" id="question-label">Question</label>
-    <textarea id="question" rows="2" maxlength="2000" required></textarea>
+    <textarea id="question" dir="auto" rows="2" maxlength="2000" required></textarea>
     <div class="row">
       <label class="select"><span class="sr">File type</span><select id="type"><option value="">All types</option></select></label>
       <label class="select wide"><span class="sr">Document</span><select id="scope"><option value="">All documents</option></select></label>

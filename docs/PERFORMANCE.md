@@ -40,3 +40,8 @@ No request failed. The database reached 627 MB and the server 459 MB of memory a
 - Two PDFs processed together crashed the server.
 - A 20 MB file with very long lines took hours to split. It now takes under 5 seconds.
 - Many very short paragraphs made splitting slow: 16 seconds for 0.4 MB. It now takes 0.2 seconds.
+
+## Deleting
+
+With about 50,000 passages, deleting a small document takes about 1 second, and a 1,000-passage document about 6. It was faster before, but words of
+deleted documents stayed in the file. Other changes wait while a delete runs; searches do not.

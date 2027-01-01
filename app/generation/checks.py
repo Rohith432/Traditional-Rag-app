@@ -21,12 +21,27 @@ ITEM = re.compile(r"\s*(?:[-*•]|[*_]*\d{1,3}[.)][*_]*)\s+")
 BULLET = re.compile(r"[-*•]\s+")
 LIST_NUMBER = re.compile(r"[\s*_>-]*(\d{1,3})[.)][*_]*[ \t]+(?=[^\s\[])")
 HEADING = re.compile(r"#+\s|(?:\*\*|__)[^*_]+(?:\*\*|__)$")
-# The model is told to say what is missing and where sources disagree; that has no source to cite.
+# The model is told to say what is missing and where sources disagree; that has no source to cite. A rule such as
+# "No information may be shared" does need one, so only these forms count.
 SOURCES = r"(?:sources?|documents?|passages?|excerpts?|files?)"
+NOT = r"(?: not|n['’]t)"
+TELLS = (r"(?:say|state|mention|specify|give|contain|provide|include|cover|describe|explain|list|show|name|"
+         r"indicate|answer|address|define)")
+TOLD = (r"(?:stated|specified|mentioned|given|contained|provided|included|covered|described|explained|listed|shown|named|"
+        r"defined|found|find|say|information|details?|mention|answer)")
 ABOUT_SOURCES = re.compile(
-    rf"\b{SOURCES} (?:\w+ )?(?:(?:do|does|did|is|are) ?(?:not|n['’]t)|(?:say|contain|give|provide|mention)s? (?:no|nothing)|"
-    rf"only|disagree|conflict|differ)\b|\b(?:not|no|nothing|neither)\b.{{0,60}}\b(?:in|by|from) (?:\w+ ){{0,2}}{SOURCES}\b"
-    r"|\bno (?:information|details?|mention)\b|\bnot (?:stated?|specif\w+|mention\w*|say|find|found)\b", re.I)
+    rf"\b{SOURCES} (?:\w+ )?(?:(?:do|does|did){NOT} (?:\w+ )?(?:{TELLS}|agree)|{TELLS}s? (?:no|nothing|only)|only {TELLS}s?|"
+    rf"(?:is|are){NOT} (?:clear|specific|consistent)|disagree|conflict|differ)\b"
+    rf"|\bnothing (?:in|from) (?:\w+ ){{0,2}}{SOURCES}\b"
+    rf"|\b(?:not?|nothing|neither|cannot|can['’]t)\b(?:(?!\b(?:must|may|shall|should)\b).){{0,60}}"
+    rf"\b{TOLD}\b.{{0,60}}\b(?:in|by) (?:\w+ ){{0,2}}{SOURCES}\b"
+    rf"|\b(?:is|are|was|were){NOT} (?:\w+ )?in (?:\w+ ){{0,2}}{SOURCES}\b"
+    r"|\bthere (?:is|are|was|were) no (?:information|details?|mention)(?= (?:about|on|of|for|regarding)\b|\W*$)"
+    rf"|(?:\b(?:is|are|was|were){NOT}|(?:^|\|) *not) (?:stated|specified|mentioned)(?=\W*$|[.,;]| *\|)", re.I)
+# A polite last line, which states nothing.
+CLOSING = re.compile(
+    r"(?:if you [^.,]{0,60}, )?(?:please )?(?:let me know|feel free to ask|just ask|tell me if|(?:i )?hope (?:this|that|it) helps|"
+    r"(?:i(?:['’]m| am) )?happy to help|av[ií]same|d[ií]game si|espero que)\b[^.!?]{0,100}[.!]?|[^.!?]{1,150}[?？]", re.I)
 
 
 @dataclass
@@ -47,12 +62,18 @@ class Sentence:
     @property
     def only_about_sources(self) -> bool:
         """It says that the sources lack something, and nothing else that can be used."""
-        return bool(ABOUT_SOURCES.search(self.text) and re.search(rf"\b{SOURCES}\b", self.text, re.I)) and not figures(self.text)
+        named = re.search(rf"\b{SOURCES}\b", self.text, re.I)
+        return bool(named and ABOUT_SOURCES.search(self.text)) and not figures(self.text)
+
+    @property
+    def closes(self) -> bool:
+        return bool(CLOSING.fullmatch(self.text)) and not figures(self.text)
 
     @property
     def needs_source(self) -> bool:
         plain = self.text.strip(" *_")
-        if self.cited or self.header or plain.endswith((":", "?")) or HEADING.match(self.text) or ABOUT_SOURCES.search(plain):
+        if (self.cited or self.header or self.closes or plain.endswith((":", "?")) or HEADING.match(self.text)
+                or ABOUT_SOURCES.search(plain)):
             return False
         return len(re.findall(r"\w+", plain)) > 3 or len(plain) > 30 or bool(figures(plain))
 

@@ -1,6 +1,6 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
-let key = "", config = null, documents = [], timer = null, replacing = null, problems = [], rows = new Map();
+let key = "", person = null, config = null, documents = [], timer = null, replacing = null, problems = [], rows = new Map();
 try { key = sessionStorage.getItem("key") || ""; } catch { /* storage can be blocked */ }
 
 // Text is always set through textContent: answers, file names and passages are untrusted.
@@ -63,7 +63,12 @@ async function start() {
   if (!config.llm) document.querySelector('[name=mode][value=search]').checked = true;
   setMode();
   const last = remembered();
-  reset(); // another person may have signed in
+  reset();
+  if (person !== null && person !== config.user) { // someone else signed in
+    $("failed").replaceChildren();
+    $("question").value = "";
+  }
+  person = config.user;
   await refresh();
   await loadConversations();
   const reopen = conversations.some((c) => c.id === last);
@@ -109,6 +114,7 @@ async function refresh() {
   const done = documents.filter((d) => before.has(d.id) && isBusy(before.get(d.id)) && !isBusy(d));
   if (done.length) tell([...done.map((d) => (d.status === "ready" ? `${d.filename} is ready.` : `${d.filename} failed.`)), ...problems].join(" "),
     problems.length > 0 || done.some((d) => d.status === "failed"));
+  for (const id of before.keys()) if (!documents.some((d) => d.id === id)) withdraw(id, "deleted");
   for (const d of done) if (d.version > before.get(d.id).version) withdraw(d.id, "replaced");
   if (documents.some(isBusy)) timer = setTimeout(() => refresh().catch(note), 1500);
 }
@@ -220,6 +226,7 @@ async function confirmed(text, yes = "Delete", no = "Keep it") {
 async function remove(d) {
   if (!await confirmed(`Delete "${d.filename}"? Its passages will no longer be searchable, and saved answers that used it are removed.`)) return;
   await api(`/documents/${d.id}`, { method: "DELETE" });
+  deleted.add(d.id);
   withdraw(d.id, "deleted");
   await refresh();
   tell(`Deleted ${d.filename}.`);

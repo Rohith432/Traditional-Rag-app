@@ -18,7 +18,7 @@ Check = Literal["passed", "figures_missing", "figures_nearby", "no_source", "not
 
 
 class Model(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="ignore")  # 1.x may add fields, so neither old programs nor old saved answers break
 
 
 # ---------- for programs ----------
@@ -107,6 +107,7 @@ class Inline(Model):
 
 class Item(Model):
     level: int = 0
+    number: int | None = Field(None, description="The written number of a step; null for a bullet")
     content: list[Inline]
 
 
@@ -114,7 +115,6 @@ class Block(Model):
     type: Literal["paragraph", "heading", "bullets", "steps", "table"]
     content: list[Inline] = []
     items: list[Item] = []
-    start: int = Field(1, description="First number of a list of steps")
     header: list[list[Inline]] = []
     rows: list[list[list[Inline]]] = []
 
@@ -136,8 +136,7 @@ class Statement(Model):
 
 
 class Disagreement(Model):
-    statements: list[Statement] = Field(description="What the answer says about each side. Empty when too many sentences "
-                                                     "cite these sources to tell which ones disagree")
+    statements: list[Statement] = Field(description="What the answer says about each side. Empty when that is not clear")
     places: list[Place]
 
 
@@ -177,7 +176,7 @@ def published(name: str) -> dict:
 
 
 # ---------- building the human form ----------
-MARK = re.compile(r"\[(\d{1,3})\]|\*\*(.+?)\*\*|__(.+?)__|`([^`]+)`")
+MARK = re.compile(r"\[(\d{1,3})\]|(?<![\w*])\*\*(?=[^\s*])([^*]+?)(?<=\S)\*\*(?![\w*])|(?<![\w_])__(?=[^\s_])([^_]+?)(?<=\S)__(?![\w_.])|`([^`]+)`")
 BULLET = re.compile(r"(\s*)[-*•] +(.*)")
 STEP = re.compile(r"(\s*)(\d{1,3})[.)] +(.*)")
 RULE = re.compile(r"\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?")
@@ -201,7 +200,7 @@ def inline(text: str, bold: bool = False) -> list[Inline]:
 
 
 def _cells(line: str) -> list[list[Inline]]:
-    return [inline(c.replace("\\|", "|").strip()) for c in re.split(r"(?<!\\)\|", line.strip().strip("|"))]
+    return [inline(c.replace("\\|", "|").strip()) for c in re.split(r"(?<!\\)\|", re.sub(r"^\||(?<!\\)\|$", "", line.strip()))]
 
 
 def blocks(text: str) -> list[Block]:
@@ -230,12 +229,15 @@ def blocks(text: str) -> list[Block]:
             out.append(Block(type="heading", content=inline(m[1].rstrip(":"))))
         elif m := STEP.fullmatch(line):
             level = min(len(m[1].expandtabs(4)) // 2, 3)
-            if last and last.type == "steps" and (level or int(m[2]) != 1):
-                last.items.append(Item(level=level, content=inline(m[3])))
-            elif last and last.type == "bullets" and level:
-                last.items.append(Item(level=level, content=inline(m[3])))
+            item = Item(level=level, number=int(m[2]), content=inline(m[3]))
+            same = last and last.type == "steps" and last.items[-1].number is not None and not gap
+            if same and not level and item.number == 1 and last.items[-1].level == 0:  # "1. 1. 1." is counted for the writer
+                item.number = last.items[-1].number + 1
+            if last and (last.type == "steps" and (level or item.number != 1) or last.type == "bullets" and level):
+                last.items.append(item)
             else:
-                out.append(Block(type="steps", start=int(m[2]), items=[Item(content=inline(m[3]))]))
+                item.level = 0
+                out.append(Block(type="steps", items=[item]))
         elif m := BULLET.fullmatch(line):
             level = min(len(m[1].expandtabs(4)) // 2, 3)
             if last and (last.type == "bullets" or last.type == "steps" and level):
@@ -279,7 +281,7 @@ def human(a: dict) -> HumanAnswer:
         status=a["status"], notice=notice, assumption=a["assumption"],
         understood_as=a["standalone_question"] if a["standalone_question"] != a["question"] else "",
         answer=blocks(a["answer"]), cautions=[i["message"] for i in a["issues"] if i["code"] != "uncited"],
-        disagreements=[Disagreement(statements=[claims[c] for c in x["claim_ids"] if c in claims] if len(x["claim_ids"]) <= 3 else [],
+        disagreements=[Disagreement(statements=[claims[c] for c in x["claim_ids"] if c in claims],
                                     places=[places[n] for n in x["source_numbers"] if n in places]) for x in a["conflicts"]],
         missing=a["missing"], next_steps=steps, sources=[places[n] for n in sorted(a["citations"]) if n in places],
         also_read=[p for n, p in places.items() if n not in a["citations"]], about=_about(a))
@@ -319,13 +321,7 @@ def plain(found: list[Block], cites: bool = False) -> str:
             parts.append("\n".join("- " + "; ".join(f"{n}: {words(c)}" if n else words(c) for n, c in zip(
                 names + [""] * (len(r) - len(names)), r) if words(c)) for r in b.rows))
         else:
-            n, lines = b.start, []
-            for it in b.items:
-                sign = "-"
-                if b.type == "steps" and not it.level:
-                    sign, n = f"{n}.", n + 1
-                lines.append(f"{'  ' * it.level}{sign} {words(it.content)}")
-            parts.append("\n".join(lines))
+            parts.append("\n".join(f"{'  ' * it.level}{'-' if it.number is None else f'{it.number}.'} {words(it.content)}" for it in b.items))
     return "\n\n".join(parts)
 
 

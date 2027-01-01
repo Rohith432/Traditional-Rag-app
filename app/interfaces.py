@@ -110,7 +110,8 @@ class Claim:
 @dataclass
 class Issue:
     """A problem found by code. Codes are stable; messages are for people."""
-    code: str  # unknown_source | figure_missing | figure_nearby | no_source | uncited | truncated | search_degraded
+    code: str  # unknown_source | figure_missing | figure_nearby | no_source | uncited | truncated | unknown_ending
+    #            search_degraded | not_saved
     message: str
     claim_ids: list[str] = field(default_factory=list)
 

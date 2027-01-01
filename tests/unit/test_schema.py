@@ -13,6 +13,7 @@ def shape(text):
     ("1. a\n   - x\n2. b", [("steps", [(0, "a"), (1, "x"), (0, "b")])]),
     ("1. a\n\ntext\n\n2. b", [("steps", [(0, "a")]), ("paragraph", []), ("steps", [(0, "b")])]),
     ("**Title**\ntext", [("heading", []), ("paragraph", [])]),
+    ("1. a\n1. b\n1. c", [("steps", [(0, "a"), (0, "b"), (0, "c")])]),
     ("2024 was good.", [("paragraph", [])]),
     ("| a | b |\n|---|---|\n| 1 |\n| 1 | 2 | 3 |", [("table", [])]),
     ("| not a table", [("paragraph", [])]),
@@ -42,3 +43,16 @@ def test_long_odd_input_is_quick():
 def test_published_schemas_are_valid(name):
     import jsonschema
     jsonschema.Draft202012Validator.check_schema(published(name))
+
+
+def words(text):
+    return plain(blocks(text), True)
+
+
+def test_content_is_not_changed():
+    assert words("Edit __init__.py and 2**3**2 or snake__case__name") == "Edit __init__.py and 2**3**2 or snake__case__name"
+    b = blocks("| Plan | Basic | Pro |\n|---|---|---|\n|| 5 | 9 |")[0]
+    assert ["".join(x.text for x in c) for c in b.rows[0]] == ["", "5", "9"]
+    assert words("1. a\n3. b\n5. c") == "1. a\n3. b\n5. c" and words("1. a\n1. b") == "1. a\n2. b"
+    assert words("1. a\n   1. x\n   2. y\n2. b") == "1. a\n  1. x\n  2. y\n2. b"
+    assert words("**Bold:** and **two words**, done") == "Bold: and two words, done"

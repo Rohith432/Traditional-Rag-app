@@ -184,3 +184,75 @@ def test_asking_again_replaces_the_saved_answer(ready):
     assert ready.ask("What is the notice period?", use_cache=False).json()["answer"] == "Sixty days [1]."
     again = ready.ask("What is the notice period?").json()
     assert again["cached"] and again["answer"] == "Sixty days [1]."
+
+
+def test_a_chosen_context_limit_holds_for_every_question():
+    from app.config import load_settings
+    base = {"RAG_AUTH": "off"}
+    assert load_settings(base | {"CONTEXT_TOKENS": "2000"}).wide_context_tokens == 2000
+    assert load_settings(base).wide_context_tokens == 12000
+    assert load_settings(base | {"CONTEXT_TOKENS": "2000", "WIDE_CONTEXT_TOKENS": "5000"}).wide_context_tokens == 5000
+
+
+def test_asking_again_drops_the_old_answer_even_if_the_new_one_is_weaker(ready):
+    ready.ask("What is the notice period?")
+    ready.llm.reply = "I am not sure."
+    ready.ask("What is the notice period?", use_cache=False)
+    assert not ready.ask("What is the notice period?").json()["cached"]
+
+
+def test_every_error_matches_the_published_schema(ready, monkeypatch):
+    schema = ready.client.get("/api/schemas/problem").json()
+    boom = ready.llm.complete
+    ready.llm.complete = lambda *a: 1 / 0
+    crash = ready.ask("notice period?")
+    ready.llm.complete = boom
+    errors = [crash, ready.ask("x", key="wrong"), ready.ask(""), ready.call("GET", "/nothing"),
+              ready.client.post("/api/ask", headers={"Transfer-Encoding": "chunked"}),
+              ready.client.request("POST", "/api/ask", headers={"Content-Length": "999999999"})]
+    assert [e.status_code for e in errors[:3]] == [500, 401, 422] and "division" not in crash.text
+    for e in errors:
+        assert e.headers["content-type"] == "application/problem+json", e.status_code
+        jsonschema.Draft202012Validator(schema).validate(e.json())
+
+
+def test_one_unreadable_turn_does_not_hide_the_others(ready, tmp_path):
+    import json
+    import sqlite3
+    cid = ready.ask("What is the notice period?", conversation_id="new").json()["conversation_id"]
+    ready.ask("How long is probation?", conversation_id=cid)
+    db = sqlite3.connect(tmp_path / "rag.db")
+    n, raw = db.execute("SELECT n, response FROM turns ORDER BY n LIMIT 1").fetchone()
+    old = json.loads(raw)
+    del old["sources"][0]["used"]
+    db.execute("UPDATE turns SET response=? WHERE n=?", (json.dumps(old), n))
+    db.commit()
+    turns = ready.call("GET", f"/conversations/{cid}").json()["turns"]
+    assert turns[0]["removed"] == "unreadable" and turns[0]["human"] is None and turns[1]["human"]
+
+
+def test_schemas_let_later_versions_add_fields(ready):
+    for name in ("answer", "human-answer", "problem"):
+        assert "\"additionalProperties\": false" not in ready.client.get(f"/api/schemas/{name}").text.replace(":false", ": false")
+
+
+def test_a_one_sided_comparison_says_so(make_api):
+    api = make_api(embedder=False)
+    api.add("north.md", "# Leave\nAnnual leave is 20 days.")
+    api.add("south.md", "# Vacations\nStaff get 25 days off.")
+    r = api.ask("Compare annual leave in north.md and south.md").json()
+    assert any("south.md" in w and "one-sided" in w for w in r["warnings"])
+
+
+def test_long_documents_are_summarised_from_passages_across_them(make_api):
+    api = make_api(embedder=False, wide_context_tokens=600, context_tokens=600)
+    api.add("long.md", "\n\n".join(f"# Part {n}\n" + f"Topic{n} is described here in some detail. " * 20 for n in range(30)))
+    r = api.ask("Summarise long.md").json()
+    found = [s["section"] for s in r["sources"]]
+    assert found[0] == "Part 0" and found[-1] == "Part 29" and any("too long" in w for w in r["warnings"])
+    assert not api.ask("Summarise this", document_ids=["unknown"]).json()["sources"]
+
+
+def test_renaming_returns_the_stored_title(ready):
+    cid = ready.ask("What is the notice period?", conversation_id="new").json()["conversation_id"]
+    assert ready.call("PATCH", f"/conversations/{cid}", json={"title": "  a   b "}).json()["title"] == "a b"

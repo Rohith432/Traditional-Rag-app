@@ -101,7 +101,7 @@ def test_covering_another_users_document_finds_nothing_of_it(store, three):
     secret = put(store, "secret.txt", ["refund fee secret"], owner="bob")
     got = retriever(store).retrieve("ann", "refund fee", cover=[three[0], secret])
     assert secret not in {h.document_id for h in got.candidates}
-    assert retriever(store).whole("ann", secret, 10_000) is None
+    assert retriever(store).whole("ann", secret, 10_000).hits == []
 
 
 @pytest.mark.parametrize("strategy", ["recursive", "fixed", "parent_child"])
@@ -121,7 +121,30 @@ def test_a_whole_document_is_read_once_and_in_order(store, strategy):
 def test_a_document_over_the_budget_is_not_read(store):
     document_id, *_ = put_blocks(store, [Block("word " * 2000)])
     r = retriever(store)
-    fits = next(b for b in range(2000, 4000) if r.whole("ann", document_id, b))
+    fits = next(b for b in range(2000, 4000) if r.whole("ann", document_id, b) is not None)
     got = r.whole("ann", document_id, fits)
     assert select(got.hits, fits) == got.hits and r.whole("ann", document_id, fits - 1) is None
-    assert r.whole("ann", document_id, 0) is None and r.whole("ann", "missing", 9000) is None
+    assert r.whole("ann", document_id, 0) is None and r.whole("ann", "missing", 9000).hits == []
+
+
+@pytest.mark.parametrize("strategy", ["recursive", "parent_child"])
+def test_a_long_document_is_read_in_evenly_spaced_passages(store, strategy):
+    blocks = [Block(" ".join(f"Sentence {p}-{i} is here." for i in range(300)), page=p) for p in range(1, 9)]
+    document_id, text, chunks = put_blocks(store, blocks, size=128, overlap=32, strategy=strategy)
+    r = retriever(store)
+    for budget in (600, 2000, 4000):
+        assert r.whole("ann", document_id, budget) is None
+        hits = r.spread("ann", document_id, budget).hits
+        assert hits[0].start == 0 and hits[-1].end == len(text) and select(hits, budget) == hits
+        assert all(h.text == text[h.start:h.end] for h in hits) and all(a.end <= b.start for a, b in zip(hits, hits[1:]))
+        gaps = [b.start - a.start for a, b in zip(hits, hits[1:])]
+        assert len(hits) > budget // 250 and max(gaps) < 2.5 * min(gaps) + 600
+    assert sum(len(h.text) for h in r.spread("ann", document_id, 10**6).hits) > len(text) * 0.98
+
+
+def test_spread_within_a_tiny_budget_and_for_unknown_documents(store):
+    document_id, text, _ = put_blocks(store, [Block("नमस्ते word " * 3000)])
+    r = retriever(store)
+    hit, = r.spread("ann", document_id, 200).hits
+    assert hit.text == text[hit.start:hit.end] and select([hit, hit], 200) == [hit]
+    assert r.spread("ann", document_id, 0).hits == r.spread("ann", "missing", 900).hits == r.spread("bob", document_id, 900).hits == []

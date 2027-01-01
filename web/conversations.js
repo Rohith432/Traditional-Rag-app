@@ -3,6 +3,7 @@
 
 // The open conversation. An answer that arrives after another one was opened still belongs to its own.
 let conversations = [], thread = { id: null, busy: false };
+const deleted = new Set(); // documents deleted on this page
 
 function remembered() {
   try { return sessionStorage.getItem("conversation"); } catch { return null; }
@@ -15,7 +16,7 @@ function remember(id) {
 }
 
 function drawEmpty() {
-  const empty = !$("thread").childElementCount;
+  const empty = !$("thread").childElementCount && !$("failed").childElementCount;
   $("new-row").hidden = empty || !config.llm;
   $("empty").textContent = !empty ? ""
     : thread.busy ? "Opening the conversation…"
@@ -50,20 +51,47 @@ function setMode() {
 const choices = () => ({ document_ids: $("scope").value ? [$("scope").value] : [], file_types: $("type").value ? [$("type").value] : [] });
 
 function turn(question) {
-  return el("article", {}, el("h2", { textContent: question, tabIndex: -1 }));
+  return el("article", {}, el("h2", { textContent: question, tabIndex: -1, dir: "auto" }));
 }
 
 function drawAnswer(article, r, question, chosen) {
-  article.append(...answerParts(r, question, () => ask(question, { chosen, fresh: true })));
+  article.append(...answerParts(r, question, () => ask(r.machine.standalone_question, { chosen, fresh: true })));
   article.dataset.documents = [...new Set(r.machine.sources.map((s) => s.document_id))].join(" ");
 }
 
+const REMOVED = { deleted: "This answer was removed because a document it used was deleted.",
+  replaced: "This answer was removed because a document it used was replaced with another version.",
+  unreadable: "This saved answer can no longer be shown." };
+
 function drawRemoved(article, why) {
-  const reason = why === "replaced" ? "a document it used was replaced with another version" : "a document it used was deleted";
-  const question = article.querySelector("h2");
-  article.replaceChildren(question, el("p", { className: "muted", textContent: `This answer was removed because ${reason}.` }),
-    el("div", { className: "row tools" }, el("button", { type: "button", textContent: "Ask again", onclick: () => ask(question.textContent, { fresh: true }) })));
+  const question = article.querySelector("h2"), here = thread;
+  const again = el("button", { type: "button", textContent: "Ask again", onclick: async () => {
+    article.querySelector(":scope > .error")?.remove();
+    try {
+      const complete = await completeQuestion(here.id, article.dataset.turn);
+      if (here === thread) ask(complete || question.textContent, { fresh: true });
+    } catch (e) { alertIn(article, e); }
+  } });
+  article.replaceChildren(question, el("p", { className: "muted", textContent: REMOVED[why] || REMOVED.unreadable }), el("div", { className: "row tools" }, again));
   delete article.dataset.documents;
+}
+
+// As the server keeps it: a follow-up means something else when it is asked later, and the completed question may
+// have named the deleted document.
+async function completeQuestion(conversationId, turnId) {
+  if (!conversationId || !turnId) return "";
+  const found = await (await api(`/conversations/${conversationId}?format=machine`)).json();
+  return found.turns.find((t) => t.id === turnId)?.standalone;
+}
+
+// Why an answer that has just arrived may not be shown: a document it used went away while it was written.
+function outdated(sources, versions) {
+  for (const { document_id: id } of sources) {
+    const now = documents.find((d) => d.id === id);
+    if (!now || deleted.has(id)) return "deleted";
+    if (versions.has(id) && now.version > versions.get(id)) return "replaced";
+  }
+  return "";
 }
 
 // The server removes the text of a deleted or replaced document from saved answers. Do the same on the page.
@@ -80,11 +108,37 @@ function drawResults(article, r, question, wantSteps) {
   if (article.isConnected) announce([headline, ...warnings].join(". "));
 }
 
-async function ask(question, { chosen = choices(), fresh = false } = {}) {
+// A failed question stays above the box, whatever is opened next, until it is asked again or dismissed.
+function keepFailed(here, article, question, options, error) {
+  const again = async () => {
+    if (thread.busy) return announce("Wait for the current answer first.");
+    if (here !== thread) { // a follow-up belongs to its own conversation
+      if (here.id) await openConversation(here.id);
+      else newConversation();
+      if (here.id && thread.id !== here.id) return; // it could not be opened, and the page says why
+    }
+    if ($("question").value.trim() === question) $("question").value = "";
+    article.remove();
+    ask(question, options);
+  };
+  $("failed").append(article);
+  alertIn(article, error);
+  article.append(el("div", { className: "row tools" }, el("button", { type: "button", textContent: "Try again", onclick: again }),
+    el("button", { type: "button", textContent: "Dismiss", onclick: () => { article.remove(); drawEmpty(); $("question").focus(); } })));
+  if (here === thread && !$("question").value) $("question").value = question;
+  drawEmpty();
+  if (!$("ask").hidden) return article.scrollIntoView({ block: "nearest" });
+  const elsewhere = `"${question}" failed: ${error.message} You can try again under Ask.`;
+  if ($("saved").hidden) tell(elsewhere, true);
+  else tellSaved(elsewhere, true);
+}
+
+async function ask(question, { chosen = choices(), fresh = false, asking = fresh || mode() === "ask" } = {}) {
   if (thread.busy) return;
-  const asking = fresh || mode() === "ask", here = thread, article = turn(question), wantSteps = $("debug").checked;
+  const versions = new Map(documents.map((d) => [d.id, d.version])), here = thread, article = turn(question), wantSteps = $("debug").checked;
   const waiting = el("p", { className: "muted", textContent: asking ? "Searching your documents and writing an answer…" : "Searching your documents…" });
   article.append(waiting);
+  for (const old of [...$("failed").children]) if (old.querySelector("h2").textContent === question) old.remove();
   $("thread").append(article);
   drawEmpty();
   article.scrollIntoView({ block: "start" });
@@ -93,25 +147,32 @@ async function ask(question, { chosen = choices(), fresh = false } = {}) {
   const body = { question, debug: wantSteps, ...chosen, ...(asking && { format: "both", conversation_id: here.id || "new", use_cache: !fresh }) };
   try {
     const r = await (await api(asking ? "/ask" : "/search", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json();
+    if (!asking) {
+      waiting.remove();
+      return drawResults(article, r, question, wantSteps);
+    }
+    await refresh().catch(() => {}); // without an answer, the list already on the page is used
+    const gone = outdated(r.machine.sources, versions);
     waiting.remove();
-    if (!asking) return drawResults(article, r, question, wantSteps);
-    drawAnswer(article, r, question, chosen);
     here.id = r.conversation_id;
+    if (r.turn_id) article.dataset.turn = r.turn_id;
+    if (here !== thread && !here.id) throw new Error("The answer could not be saved, and its conversation is no longer open.");
+    if (gone) drawRemoved(article, gone);
+    else drawAnswer(article, r, question, chosen);
     if (here === thread) remember(here.id);
     else if (here.id && here.id === thread.id) $("thread").append(article); // it was left and opened again meanwhile
-    const text = r.human.plain_text;
-    if (here === thread) announce(text.length > 600 ? "The answer is ready, below the question." : `Answer: ${text}`);
+    const text = gone ? REMOVED[gone] : r.human.plain_text;
+    if (here === thread) announce(gone ? text : text.length > 600 ? "The answer is ready, below the question." : `Answer: ${text}`);
     loadConversations();
   } catch (e) {
     waiting.remove();
     if (asking && e.status === 404) { // deleted in another tab, or expired
       here.id = null;
       if (here === thread) remember(null);
-      e.message = "This conversation no longer exists. Send the question again to start a new one.";
+      e.message = "This conversation no longer exists. Try again to ask in a new one.";
       loadConversations();
     }
-    alertIn(article, e);
-    if (here === thread && !$("question").value) $("question").value = question;
+    keepFailed(here, article, question, { chosen, fresh, asking }, e);
   } finally { setBusy(here, false); }
 }
 
@@ -145,7 +206,7 @@ function conversationRow(c) {
     b.dataset.action = label;
     return b;
   };
-  const open = act("Open", () => openConversation(c.id), { textContent: c.title, ariaLabel: null, className: "title" });
+  const open = act("Open", () => openConversation(c.id), { textContent: c.title, dir: "auto", ariaLabel: null, className: "title" });
   if (c.id === thread.id) open.setAttribute("aria-current", "true");
   const node = el("li", {}, open, el("div", { className: "row" },
     el("span", { className: "small", textContent: `${plural(c.turns, "question")}, ${new Date(c.updated * 1000).toLocaleDateString(undefined, { dateStyle: "medium" })}` }),
@@ -156,7 +217,7 @@ function conversationRow(c) {
 
 function renameForm(node, c) {
   const close = () => { form.remove(); drawConversations(); focusRow(c.id, "Rename"); };
-  const name = el("input", { value: c.title, maxLength: 120, required: true });
+  const name = el("input", { value: c.title, maxLength: 120, required: true, dir: "auto" });
   const form = el("form", {}, el("label", {}, "Name", name),
     el("div", { className: "row" }, el("button", { textContent: "Save" }), el("button", { type: "button", textContent: "Cancel", onclick: close })));
   form.onkeydown = (e) => { if (e.key === "Escape") close(); };
@@ -187,6 +248,7 @@ async function openConversation(id, byUser = true) {
     remember(id);
     for (const t of found.turns) {
       const article = turn(t.question);
+      article.dataset.turn = t.id;
       if (t.human) drawAnswer(article, t, t.question);
       else drawRemoved(article, t.removed);
       $("thread").append(article);

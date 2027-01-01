@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 
 from app.query.names import KIND
-from app.query.words import content, unquoted
+from app.query.words import QUOTED, clean, content, unquoted
 
 GREETING = (r"hi+|hello+|hey+|hiya|greetings|good (?:morning|afternoon|evening|night|day)|namaste|नमस्ते|नमस्कार|hola|bonjour|"
             r"hallo|你好|(?:many )?thanks|thank (?:you|u)|thankyou|thx|ty|cheers|धन्यवाद|शुक्रिया|gracias|merci|danke|谢谢|"
@@ -14,21 +14,29 @@ POLITE = (r"there|everyone|all|team|mate|so much|very much|a lot|a (?:million|to
           r"excellent|wonderful|and|you too|for now|for (?:that|this|everything|(?:all )?(?:your|the) help)|"
           r"that(?: i|')s (?:great|perfect|helpful|all|very helpful)|that helps|that was (?:very )?helpful|much appreciated")
 SMALL_TALK = re.compile(rf"(?:(?:{POLITE}) )*(?:{GREETING})(?: (?:{GREETING}|{POLITE}))*", re.I)
-ACKNOWLEDGED = re.compile(rf"(?:{POLITE}|yes|no|yeah|yep|nope|sure|got it|i see|alright|right|understood)"
-                          rf"(?: (?:{POLITE}|got it|i see))*", re.I)
+ACKNOWLEDGED = re.compile(r"(?:(?:ok|okay|great|perfect|awesome|cool|nice|excellent|wonderful|yes|no|yeah|yep|nope|sure|got it|i see|"
+                          r"alright|right|understood|hmm+|that helps|that(?: i|')s (?:great|perfect|helpful))(?: |$))+", re.I)
+# The only other messages that are not searched. Anything else may be about the documents, however short it is.
+EMPTY = re.compile(
+    r"(?:(?:please|can you|could you) )?(?:tell me more|(?:say |show )?more|(?:give me |i need |i want )?(?:some )?more (?:details?|info(?:rmation)?)|"
+    r"(?:more )?details|go on|continue|carry on|elaborate|explain(?: (?:it|this|that))?(?: (?:more|further|again))?|help(?: me)?|"
+    r"why(?: not)?|how(?: so| come)?|when|where|who|what|which(?: one)?|really|(?:what|how) about (?:it|this|that)|"
+    r"what else|anything else|for example|such as|like what|(?:give me )?an example|what can you do)(?: please)?", re.I)
 
 ASK = (r"(?:(?:so|ok|okay|and|now|hi|hello|hey|please|kindly|can you|could you|would you|will you|i want(?: you)? to|i need(?: you)? to|"
        r"i would like(?: you)? to|i'd like(?: you)? to|help me|let's),? )*")
 GIVE = r"(?:(?:give|show|tell|write|provide|send|get|make)(?: me| us)? |i (?:want|need) |what(?:'s| is| are) )?"
-DOCUMENT = (rf"(?:(?:the |my |our )?§|(?:it|this|that|these|those|them|both)\b(?! (?!in\b|for\b|briefly|please|to\b|as\b|again|now)\w)|"
-            rf"(?:the|this|that|these|those|my|our|all|both|each|every)(?: (?:the|my|our|whole|entire|full|attached|uploaded|same|two|above))*"
-            rf" (?:{KIND}|policie)s?(?= (?:in|for me|briefly|please|to me|as|(?:all )?about)\b|\W*$))")
+PARTS = (r"(?:summary|overview|gist|synopsis|(?:key|main) (?:points|ideas|takeaways)|takeaways|highlights)")
 SUMMARY = re.compile(
-    rf"{ASK}(?:(?:summari[sz]e|sum up|(?:{GIVE}(?:an? |the )?(?:(?:short|brief|quick|concise|one[ -]\w+|detailed|high[ -]level|executive) )*"
-    rf"(?:summary|overview|gist|synopsis|key points|main points|key takeaways|main takeaways|takeaways|highlights)"
-    rf" (?:of|from|for|in))|tl;?dr(?: of| for)?:?) (?:the (?:contents?|text) of )?{DOCUMENT}"
-    rf"|(?:summari[sz]e|(?:{GIVE}(?:an? |the )?(?:(?:short|brief|quick) )?summary)|tl;?dr)(?: please)?\W*$"
-    rf"|what(?:'s| is| are) {DOCUMENT}(?: all)? about\W*$)", re.I)
+    rf"{ASK}(?:(?:summari[sz]e|sum up|tl;?dr)\b|{GIVE}(?:an? |the )?(?:(?:short|brief|quick|concise|one[ -]\w+|detailed|high[ -]level|executive) )*"
+    rf"(?:{PARTS} (?:of|from|for|in|on|about)\b|summary(?: please)?\W*$)"
+    rf"|what(?:'s| is| are) (?:it|this|that|these|they|§|(?:the|this|that|these|those|my|our)(?: whole| entire| attached| uploaded)? (?:{KIND}|policie)s?)"
+    rf"(?: (?:all|mainly|mostly))? about\W*$)", re.I)
+SUMMARY_WORDS = re.compile(rf"\b(?:summari[sz]e|sum up|tl;?dr|{PARTS}|short|brief|quick|concise|executive|high[ -]level|detailed)\b", re.I)
+LENGTH = re.compile(r"\b(?:in|with|as|into|to|under)? ?(?:(?:a|an|one|two|three|four|five|six|ten|\d+|few|single|simple|plain|bullet|short|max(?:imum)?) )*"
+                    r"(?:words?|sentences?|lines?|paragraphs?|bullets?|points?|pages?|terms|english|briefly|quickly|shortly)\b", re.I)
+KINDS = re.compile(rf"\b(?:(?:whole|entire|full|attached|uploaded|first|second|last|contents?|text) |(?:{KIND}|policie)s?\b|contents?\b|text\b)", re.I)
+FILE = re.compile(r"[\w\-]+\.(?:pdf|docx?|md|txt|csv|tsv|xlsx?|pptx?|html?|json|png|jpe?g|webp|tiff?|rtf|odt|xml|log)\b", re.I)
 
 COMPARISON = re.compile(
     rf"^{ASK}(?i:compare)\b(?! price)(?=.)|\b(?:compared|comparing) (?:to|with|against)\b|\b(?:comparison|similarit(?:y|ies)) (?:of|between)\b"
@@ -47,12 +55,13 @@ LIST = re.compile(
     rf"|(?:give|show|tell)(?: me| us)? (?:all|every|each)\b|{GIVE}all(?: of)? (?:the|our|my)\b|count (?:all|the|how many)\b"
     rf"|how many (?!{UNIT}\b)|(?:what|who|which) are all\b|what (?:types|kinds|sorts|categories) of\b"
     r"|what are the (?:(?:different|various|main|available|possible|supported) )+\w+"
+    r"|which \w+s (?:are|have|need|require|must|can|were)\b"
     r"|which (?:of (?:the|my|our) )?(?:\w+ )?(?:documents|files|policies|contracts|reports|sections|clauses)\b)", re.I)
 
 PERSON = r"(?:i|we|you|one|someone|people|staff|an? \w+|employees|customers|users|members|managers|contractors|visitors|students)"
 HOW_TO = re.compile(
     rf"^{ASK}(?:how to\b|how (?:do|can|should|could|would|must|shall) {PERSON}\b|(?:explain|show me|tell me|describe|know|learn) how (?:to|i|we|you)\b"
-    r"|what (?:are|is) the (?:\w+ )?(?:steps?|process|procedure|instructions?|way) (?:to|for|of)\b|(?:steps|instructions) (?:to|for)\b"
+    r"|what(?:'s| is| are) the (?:\w+ )?(?:steps?|process|procedure|instructions?|way) (?:to|for|of)\b|(?:steps|instructions) (?:to|for)\b"
     r"|(?:walk|guide|talk) (?:me|us) through\b|what (?:do|should|must) (?:i|we) do (?:to|if|when)\b)", re.I)
 
 
@@ -82,7 +91,22 @@ def intent_of(question: str) -> str:
 
 
 def nothing_to_search(question: str) -> bool:
-    return is_acknowledgement(question) or "§" not in question and not content(question)
+    bare = _bare(question)
+    return not bare and "§" not in question or bare not in ("WHO", "IT", "US") and bool(EMPTY.fullmatch(bare)) or is_acknowledgement(question)
+
+
+def no_subject(question: str) -> bool:
+    """No word of its own says what it is about: 'how long is it?'. In a conversation it belongs to the last question."""
+    return nothing_to_search(question) or not ("§" in question or QUOTED.search(question) or content(question))
+
+
+def summary_topic(question: str) -> bool:
+    """Whether a summary names something to search for, as in 'summarise our leave rules'. A file name does not count."""
+    text = FILE.sub(" ", clean(question))
+    text = re.sub(rf"^{ASK}", "", text, flags=re.I)
+    for pattern in (SUMMARY_WORDS, LENGTH, KINDS):
+        text = pattern.sub(" ", text)
+    return bool(content(text.replace("§", " ")))
 
 
 def _bare(question: str) -> str:

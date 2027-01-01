@@ -25,7 +25,7 @@ INTENTS = [
     ("Summarise this", "summary"), ("Please summarize the whole document", "summary"), ("tl;dr", "summary"),
     ("Give me a short summary of employee-handbook.docx", "summary"), ("What is this document about?", "summary"),
     ("Key points of Q1-report.pdf?", "summary"), ("summarise it in three bullet points", "summary"),
-    ("Summarise the policy", "summary"), ("Summarise the policy changes", "fact"),
+    ("Summarise the policy", "summary"), ("Summarise the policy changes", "summary"),
     ("What does the executive summary say about revenue?", "fact"), ("Who signed the summary of benefits?", "fact"),
     # comparisons
     ("Compare Vendor Agreement v1 and Vendor Agreement v2", "comparison"), ("Basic vs Premium plan", "comparison"),
@@ -59,9 +59,14 @@ INTENTS = [
     ("Show me all invoices over 500", "list"), ("Hey! When is payday?", "fact"), ("cheers mate", "small_talk"),
     ("What should I do if I lose my badge?", "how_to"), ("How to summarise a report?", "how_to"),
     ("Does the price compare well?", "fact"), ("Is thank you leave paid?", "fact"), ("more details please", "unclear"),
-    ("Summarise section 4 of the handbook", "fact"),
-    # known to be read wrongly: a list that gets the defaults, and two that only get more passages only raise the number of passages
-    ("Which vendors are approved?", "fact"), ("What was decided in Smith vs Jones?", "comparison"), ("How many directors does Acme have?", "list"),
+    ("Summarise section 4 of the handbook", "summary"),
+    ("Which vendors are approved?", "list"), ("Which countries need a visa?", "list"),
+    ("What's the best way to renew my passport?", "how_to"), ("Is renting cheaper than buying?", "comparison"),
+    ("Who do I call about a broken heater?", "fact"), ("Good afternoon, and thank you!", "small_talk"), ("Could you elaborate?", "unclear"),
+    # known to be read wrongly: four that get the defaults, and two that only get more passages only raise the number of passages
+    ("Could you boil this document down to a few sentences?", "fact"), ("What documents do I need for a loan?", "fact"),
+    ("What sets the silver card apart from the gold card?", "fact"), ("Brief me on employee-handbook.docx", "fact"),
+    ("What was decided in Smith vs Jones?", "comparison"), ("How many directors does Acme have?", "list"),
 ]
 
 FOLLOWUPS = [  # question, whether rules join it to the last one
@@ -85,6 +90,8 @@ FOLLOWUPS = [  # question, whether rules join it to the last one
     ("What should staff do when they are sick?", False), ("And/or clauses: what do they mean?", False),
     ("What is the process for those who resign?", False), ("Can I bring my dog to work if it is small?", False),
     ("For how long are records kept?", False), ("At what age can I retire?", False),
+    ("Can I pay this in instalments?", True), ("Is that refundable?", True), ("Until when?", True), ("And when is it due?", True),
+    ("Do visitors have to wear their badges?", False), ("Is that clause in the contract valid?", True),
     # known misses: incomplete, but nothing in the words shows it. A model can complete these.
     ("Is there a limit?", False), ("Any exceptions?", False),
 ]
@@ -226,10 +233,11 @@ def test_small_talk_is_never_sent_to_the_model():
 
 # ---------- documents ----------
 @pytest.mark.parametrize("question,ids", [
-    ("What does employee-handbook.docx say?", ("hb",)), ("what does the Employee Handbook say?", ("hb",)),
-    ("employeehandbook dress code", ("hb",)), ("What is in a.txt?", ("a",)), ("hr policy 2024 rules", ("hr",)),
+    ("What does employee-handbook.docx say?", ("hb",)), ("Summarise the Employee Handbook", ("hb",)),
+    ("summarise employeehandbook", ("hb",)), ("What is in a.txt?", ("a",)), ("Overview of hr policy 2024", ("hr",)),
     ("What does policy.pdf cover?", ("policy",)), ("Compare Vendor Agreement v2 with vendor_agreement_v1.docx", ("v2", "v1")),
-    ("总结员工手册", ("zh",)), ("छुट्टी नीति.pdf में क्या है?", ("hi",)), ("open the policy file", ("policy",)),
+    ("总结员工手册.pdf", ("zh",)), ("छुट्टी नीति.pdf में क्या है?", ("hi",)), ("summarise the policy file", ("policy",)),
+    ("what does the Employee Handbook say?", ()), ("hr policy 2024 rules", ()), ("open the policy file", ()),
     ("What is a good policy on leave?", ()), ("is a txt file allowed?", ()), ("How many days of annual leave do I get?", ()),
     ("What does old-a.txt say?", ()), ("employee-handbook.pdf", ()), ("Is a policyholder covered?", ()),
     ("What is the document retention period?", ()), ("What are the terms and conditions?", ()), ("What does section 4 say?", ()),
@@ -240,9 +248,9 @@ def test_documents_named(question, ids):
 
 
 def test_a_partial_name_is_told_to_the_user():
-    got = ask("What does the HR policy say?")
+    got = ask("Summarise the HR policy")
     assert got.document_ids == ("hr",) and got.assumption == '"HR policy" was taken to mean HR_Policy_2024.pdf.'
-    assert not ask("What does HR_Policy_2024.pdf say?").assumption
+    assert not ask("Summarise HR_Policy_2024.pdf").assumption
 
 
 def test_two_documents_with_one_name_are_both_used():
@@ -253,7 +261,8 @@ def test_two_documents_with_one_name_are_both_used():
 @pytest.mark.parametrize("question,standalone", [
     ("Summarise it in two lines", "Summarise employee-handbook.docx in two lines"),
     ("summary please", "summary please: employee-handbook.docx"),
-    ("What does this document say about fees?", "What does employee-handbook.docx say about fees?"),
+    ("What is this about?", "What is employee-handbook.docx about?"),
+    ("Summarise this policy", "Summarise employee-handbook.docx"),
 ])
 def test_it_can_mean_the_document_of_the_last_answer(question, standalone):
     llm = Model("x")
@@ -262,20 +271,25 @@ def test_it_can_mean_the_document_of_the_last_answer(question, standalone):
     assert got.assumption == "Taken to be about employee-handbook.docx, which the last answer used."
 
 
+def test_a_question_about_this_document_names_it_and_still_searches_everything():
+    got = ask("What does this document say about fees?", NOTICE)
+    assert got.standalone == "What does employee-handbook.docx say about fees?" and got.document_ids == ()
+    assert got.assumption
+
+
 def test_two_cited_documents_can_be_compared_but_three_are_too_many_to_guess():
     two = Turn("What are the payment terms?", "", "30 and 45 days", ("v1", "v2"))
-    got = ask("compare them", two)
+    got = ask("compare these two documents", two)
     assert got.document_ids == ("v1", "v2") and got.intent == "comparison"
-    assert ask("compare it with v.txt", two).document_ids == ()
-    got = ask("compare it with policy.pdf", NOTICE)
-    assert got.document_ids == ("hb", "policy") and got.standalone == "compare employee-handbook.docx with policy.pdf"
+    assert ask("compare them", two).document_ids == ()  # the terms, perhaps
+    assert ask("compare it with policy.pdf", NOTICE).document_ids == ()
     assert ask("summarise it", Turn("Fees?", "", "", ("v1", "v2", "hb"))).document_ids == ()
     assert ask("summarise it", Turn("Fees?", "", "", ("deleted",))).document_ids == ()
 
 
-def test_a_follow_up_keeps_the_document_named_earlier():
+def test_a_document_named_earlier_does_not_limit_a_follow_up():
     got = ask("and for interns?", Turn("What is the notice period in employee-handbook.docx?"))
-    assert got.document_ids == ("hb",) and "as earlier in this conversation" in got.assumption
+    assert got.document_ids == () and "employee-handbook.docx" in got.standalone
 
 
 def test_long_questions_and_big_libraries_are_quick():

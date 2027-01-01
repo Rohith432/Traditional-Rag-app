@@ -197,11 +197,19 @@ def generate(llm: LLM, question: str, sources: list[Hit], *, intent: str = "fact
     if not (cited and claims):  # without a source, a refusal or "the documents do not say" holds nothing to use
         if finish == "refusal":
             return Answer("not_found", DECLINED, completion=done, prompt=prompt, finish=finish)
-        if abstained or (missing if not claims else all(s.only_about_sources for s in sentences(text))):
+        if abstained or (missing if not claims else all(s.only_about_sources or s.closes for s in sentences(text))):
             return Answer("not_found", NO_ANSWER, completion=done, prompt=prompt, finish=finish)
     if done.truncated:
         issues.append(Issue("truncated", "The answer was cut off at the length limit", [c.id for c in claims[-1:]]))
-    conflicts = [{"source_numbers": numbers, "claim_ids": [c.id for c in claims if c.check != "not_needed"
-                                                           and set(numbers) & set(c.source_numbers)]} for numbers in disputes]
+    elif finish == "other":
+        issues.append(Issue("unknown_ending", "The model stopped for an unknown reason, so the answer may be incomplete",
+                            [c.id for c in claims[-1:]]))
+    conflicts = [{"source_numbers": numbers, "claim_ids": _sides(numbers, claims)} for numbers in disputes]
     status = "uncited" if not cited else "partial" if missing or abstained else "answered"
     return Answer(status, text, cited, issues, done, prompt, claims, missing, conflicts, finish)
+
+
+def _sides(numbers: list[int], claims: list[Claim]) -> list[str]:
+    """The sentence that states each side of a conflict. Empty unless every source has exactly one."""
+    each = [[c.id for c in claims if n in c.source_numbers and c.check != "not_needed"] for n in numbers]
+    return list(dict.fromkeys(ids[0] for ids in each)) if all(len(ids) == 1 for ids in each) else []

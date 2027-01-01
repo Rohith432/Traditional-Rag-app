@@ -36,7 +36,10 @@ Choose **Ask**, type a question and press Enter. Shift and Enter starts a new li
 - Choose a file type or a document below the box to look only there. The choice stays until you change it.
 - To follow up, just ask: "and for part-time staff?" works. **Understood as** shows the full question that was searched, so check it
   when an answer looks off.
+- To summarise a document, name it. A short one is read whole. For a long one the answer says that it is based on passages from across it.
 - Choose **New conversation** when you change the subject.
+
+If a question fails, it stays above the box with the reason. **Try again** asks it in its own conversation, even if you opened another.
 
 If you ask the same first question again, you may get the earlier answer, and the page says so. **Ask again** gets a new one.
 
@@ -52,7 +55,9 @@ The latest one comes first.
 - Conversations you have not used for 90 days are deleted, unless the person running the app chose another limit.
 - Search results and the details from **Show steps** are not saved.
 
-If a document is deleted or replaced, the saved answers that used it are removed. The question stays, with the reason.
+If a document is deleted or replaced, the saved answers that used it are removed. The question stays, with the reason. **Ask again**
+asks it once more. If it was a follow-up such as "and for managers?", check **Understood as**, or type the full question instead: the
+completed question may have named the document, so it is removed too.
 
 ## Search without an answer
 
@@ -86,6 +91,8 @@ always downloaded.
 | No source is given for | That sentence has no citation. Treat it as unsupported |
 | The model cited a source that does not exist | That citation was removed. Check the sentence it was in |
 | The answer was cut off at the length limit | Ask a narrower question |
+| The document is too long to read whole | Ask about one part, and check the original before relying on the summary |
+| Nothing relevant was found in | The comparison covers only the other documents. Look in that one yourself |
 | Vector search was unavailable | Only exact words were searched. Try again later |
 | Reranking was unavailable | The passages may be in a less useful order |
 
@@ -107,7 +114,8 @@ their scores and the text sent to the model. Scores only put passages in order a
 ## What it cannot do
 
 - It does not search the web or use anything outside your documents.
-- It reads only the few best passages, so it cannot reliably summarise a whole document, count across many files or list everything.
+- It reads a short document whole only to summarise it. For everything else it reads the best passages, so a summary of a long document
+  can miss things, and it cannot reliably count across many files or list everything.
 - It does not understand pictures, charts or drawings, only the text in them.
 - It does not use one conversation to answer a question in another.
 - It cannot change your files.

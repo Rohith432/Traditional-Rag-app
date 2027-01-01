@@ -11,10 +11,10 @@ const onPages = (p) => (p ? `, ${p.includes(" to ") ? "pages" : "page"} ${p}` : 
 
 const passageParts = (s, forAnswer = false) => [
   s.parent_text && el("p", { className: "small", textContent: `Matched passage${onPages(pages(s))}` }),
-  el("p", { className: "passage", textContent: s.text }),
+  el("p", { className: "passage", dir: "auto", textContent: s.text }),
   s.parent_text && s.parent_text !== s.text && el("details", {},
     el("summary", { textContent: `${forAnswer ? "Show all the text the model read" : "Show the surrounding text"}${onPages(parentPages(s))}` }),
-    el("p", { className: "passage", textContent: s.parent_text })),
+    el("p", { className: "passage", dir: "auto", textContent: s.parent_text })),
   facts([["Document", s.filename], ["Page", pages(s)], ["Section", s.section],
     ["Dated", s.dated], ["Position", s.start == null ? "" : `characters ${s.start} to ${s.end}`], ["Scores", forAnswer ? "" : scoreText(s.scores)]])];
 
@@ -31,7 +31,7 @@ function actions(box, { filename, document_id, page }) {
 
 function sourceBox(s, { title = s.location, preview = false, forAnswer = false } = {}) {
   const box = el("details", {},
-    el("summary", {}, `${s.number}. ${title}`, preview && el("span", { className: "preview", textContent: s.text })),
+    el("summary", {}, `${s.number}. ${title}`, preview && el("span", { className: "preview", dir: "auto", textContent: s.text })),
     ...passageParts(s, forAnswer));
   box.append(actions(box, { ...s, page: s.page_start }));
   box.dataset.source = s.number;
@@ -51,7 +51,7 @@ function togglePassage(marker, place) {
   marker.ariaExpanded = "true";
   const box = el("div", { className: "quote", role: "group", ariaLabel: `Passage of source ${place.number}` },
     el("p", { className: "small", textContent: `${place.number}. ${placeName(place)}${place.dated ? `, dated ${place.dated}` : ""}` }),
-    el("p", { className: "passage", tabIndex: 0, textContent: place.quote }));
+    el("p", { className: "passage", tabIndex: 0, dir: "auto", textContent: place.quote }));
   const row = actions(box, place);
   row.append(el("button", { type: "button", textContent: "Close", onclick: () => { togglePassage(marker, place); marker.focus(); } }));
   box.append(row);
@@ -71,16 +71,21 @@ const inline = (content, places) => content.map((x) => {
   return x.bold ? el("strong", { textContent: x.text }) : x.text;
 });
 
+// Steps keep the number the answer gave them. A bullet inside steps has none.
 function listBlock(b, places) {
-  const top = b.type === "steps" ? el("ol", { start: b.start }) : el("ul"), open = [top];
-  for (const { level, content } of b.items) {
+  const top = el(b.type === "steps" ? "ol" : "ul", { dir: "auto" }), open = [top];
+  for (const { level, number, content } of b.items) {
+    const tag = number == null ? "UL" : "OL";
     open.length = Math.min(open.length, level + 1);
+    if (open.length > 1 && open.length === level + 1 && open.at(-1).tagName !== tag) open.pop(); // the kind of list changes
     if (level >= open.length && open.at(-1).lastElementChild) {
-      const inner = el("ul");
+      const inner = el(tag);
       open.at(-1).lastElementChild.append(inner);
       open.push(inner);
     }
-    open.at(-1).append(el("li", {}, el("span", { className: "cited" }, ...inline(content, places))));
+    const into = open.at(-1), numbered = into.tagName === "OL";
+    into.append(el("li", { ...(numbered && number != null && { value: number }), className: numbered && number == null ? "bullet" : "" },
+      el("span", { className: "cited" }, ...inline(content, places))));
   }
   return top;
 }
@@ -91,17 +96,19 @@ function tableBlock(b, places) {
     el(cells[i]?.length ? tag : "td", cells[i]?.length ? props : {}, ...inline(cells[i] || [], places))));
   // It can be focused, so that the arrow keys can scroll it.
   return el("div", { className: "scroller cited", tabIndex: 0, role: "region", ariaLabel: "Table" },
-    el("table", {}, el("thead", {}, line(b.header, "th", { scope: "col" })), el("tbody", {}, ...b.rows.map((r) => line(r, "td", {})))));
+    el("table", { dir: "auto" }, el("thead", {}, line(b.header, "th", { scope: "col" })), el("tbody", {}, ...b.rows.map((r) => line(r, "td", {})))));
 }
 
 function block(b, places) {
   if (b.type === "table") return tableBlock(b, places);
   if (b.type === "bullets" || b.type === "steps") return listBlock(b, places);
-  return el(b.type === "heading" ? "h3" : "p", { className: "cited" }, ...inline(b.content, places));
+  return el(b.type === "heading" ? "h3" : "p", { className: "cited", dir: "auto" }, ...inline(b.content, places));
 }
 
 function disagreement(d) {
-  return el("li", {}, d.statements.length > 0 && el("ul", {}, ...d.statements.map((s) => el("li", { textContent: `${s.text} ${s.source_numbers.map((n) => `[${n}]`).join("")}` }))),
+  const places = new Map(d.places.map((p) => [p.number, p]));
+  return el("li", {}, d.statements.length > 0 && el("ul", { dir: "auto" }, ...d.statements.map((s) =>
+    el("li", {}, el("span", { className: "cited" }, `${s.text} `, ...inline(s.source_numbers.map((cite) => ({ cite })), places))))),
     d.places.length > 0 && el("p", { className: "cited" }, "Compare ", ...d.places.flatMap((p, i) => [i ? "; " : "", marker(p), ` ${placeName(p)}`])));
 }
 
@@ -109,14 +116,14 @@ function disagreement(d) {
 function answerParts({ human: h, machine: m }, question, askAgain) {
   const places = new Map([...h.sources, ...h.also_read].map((p) => [p.number, p]));
   const passages = new Map(m.sources.map((s) => [s.number, s]));
-  const note = (text) => el("p", { className: "note", textContent: text });
-  const part = (title, lines, className = "") => (lines.length ? [el("h3", { className: "part", textContent: title }), el("ul", { className }, ...lines)] : []);
+  const note = (text) => el("p", { className: "note", dir: "auto", textContent: text });
+  const part = (title, lines, className = "") => (lines.length ? [el("h3", { className: "part", textContent: title }), el("ul", { className, dir: "auto" }, ...lines)] : []);
   const words = (list) => list.map((textContent) => el("li", { textContent }));
   const boxes = (list) => list.map((p) => sourceBox(passages.get(p.number), { title: placeName(p), forAnswer: true }));
   return [
     h.notice && note(h.notice),
-    h.understood_as && el("p", { className: "small", textContent: `Understood as: ${h.understood_as}` }),
-    h.assumption && el("p", { className: "small", textContent: h.assumption }),
+    h.understood_as && el("p", { className: "small", dir: "auto" }, "Understood as: ", el("bdi", { textContent: h.understood_as })),
+    h.assumption && el("p", { className: "small", dir: "auto", textContent: h.assumption }),
     el("div", { className: "answer" }, ...h.answer.map((b) => block(b, places))),
     ...h.cautions.map(note),
     ...part("Where the documents disagree", h.disagreements.map(disagreement), "plain"),

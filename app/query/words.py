@@ -18,6 +18,7 @@ same other else former latter above previous earlier here ok okay really well wo
 VAGUE = set("continue describe detail details elaborate example examples explain expand further go help happen "
             "happens info information keep know long mean means next often say show something stuff thing things "
             "want need simply simple briefly short".split())
+TWO_SIDED = set("may will can must might need want".split())
 REFERENCE = set("it its they them their theirs this that these those he him his she her hers one ones former latter "
                 "both same other others there then above previous earlier second first third last".split())
 
@@ -46,8 +47,15 @@ def plain(word: str) -> bool:
     return bool({word.lower(), head, head.removesuffix("n")} & (FUNCTION | VAGUE))
 
 
+def _name(word: str, before: str, text: str) -> bool:
+    """A month or person in 'in May' or 'who is Will', and a thing in 'what is a will'."""
+    return word.lower() in TWO_SIDED and (word.istitle() and bool(before) and not text.istitle() and not _shouted(text)
+                                          or before.lower() in ("a", "the", "my", "our"))
+
+
 def content(text: str) -> list[str]:
-    return [w for w in tokens(text) if acronym(w, text) or not plain(w)]
+    words = tokens(text)
+    return [w for before, w in zip([""] + words, words) if acronym(w, text) or not plain(w) or _name(w, before, text)]
 
 
 def unquoted(text: str) -> str:
