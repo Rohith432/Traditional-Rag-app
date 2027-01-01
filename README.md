@@ -61,8 +61,5 @@ python -m pytest              # no network or keys needed
 python -m eval.run            # retrieval quality
 ```
 
-To try real models without a computer, add keys under Settings > Secrets and variables > Actions, then run **Live evaluation**
-from the Actions tab.
-
 More: [architecture](docs/ARCHITECTURE.md), [research](docs/RESEARCH.md), [evaluation](docs/EVALUATION.md),
 [security](docs/SECURITY.md), [agents](docs/AGENT_ARCHITECTURE.md), [to do](TODO.md).

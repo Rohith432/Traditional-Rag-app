@@ -33,6 +33,9 @@ class Chunk:
     page_start: int | None = None
     page_end: int | None = None
     kind: str = "text"
+    # Parent-child only: the wider slice of the document given to the model when this chunk matches.
+    parent_start: int | None = None
+    parent_end: int | None = None
 
     @property
     def search_text(self) -> str:
@@ -53,6 +56,9 @@ class Hit:
     context: str = ""
     content_hash: str = ""
     scores: dict[str, float] = field(default_factory=dict)
+    parent_start: int | None = None
+    parent_end: int | None = None
+    parent_text: str = ""  # empty unless the chunk has a parent
 
 
 @dataclass

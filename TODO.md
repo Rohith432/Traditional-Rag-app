@@ -2,7 +2,7 @@
 
 Task status: `devkit/memory/task_registry.json`. Summary: `docs/CHECKPOINT.md`.
 
-- [ ] Run Live evaluation with real providers and fix what it finds
+- [ ] Run `python -m eval.run --answers` with real providers, on a machine the owner chooses, and fix what it finds
 - [ ] Build a harder evaluation set from real documents, then run experiments E1 to E6
 - [ ] Semantic and parent-child chunking, needed for configurations C and H
 - [ ] Test real models against the prompt injection documents
