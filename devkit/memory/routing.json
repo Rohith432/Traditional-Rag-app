@@ -1,0 +1,9 @@
+{
+ "tiers": ["small", "medium", "high"],
+ "kinds": {
+  "deterministic": "none", "document_processing": "none", "summarization": "small",
+  "research": "medium", "code": "medium", "debugging": "medium", "evaluation": "medium",
+  "architecture": "high", "security": "high"
+ },
+ "models": {"small": null, "medium": null, "high": null}
+}

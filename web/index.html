@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ask your documents</title>
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<header>
+  <h1>Ask your documents</h1>
+  <nav aria-label="Sections">
+    <button id="tab-ask" aria-pressed="true">Ask</button>
+    <button id="tab-docs" aria-pressed="false">Documents <span id="doc-count"></span></button>
+  </nav>
+</header>
+
+<form id="login" hidden>
+  <label for="key">Access key</label>
+  <input id="key" type="password" autocomplete="current-password" required>
+  <button class="primary">Continue</button>
+  <p class="error" id="login-error" role="alert"></p>
+</form>
+
+<main id="ask" hidden>
+  <section id="thread" aria-live="polite"></section>
+  <p id="empty" class="muted"></p>
+  <form id="ask-form">
+    <label for="question" class="sr">Question</label>
+    <textarea id="question" rows="2" maxlength="2000" placeholder="Ask a question about your documents" required></textarea>
+    <div class="row">
+      <label class="select"><span class="sr">Search in</span><select id="scope"><option value="">All documents</option></select></label>
+      <label class="check"><input type="checkbox" id="debug"> Show steps</label>
+      <button class="primary" id="send">Ask</button>
+    </div>
+  </form>
+</main>
+
+<main id="docs" hidden>
+  <label class="drop" id="drop">
+    <input type="file" id="files" multiple class="sr">
+    <strong>Add files</strong>
+    <span class="muted" id="limits"></span>
+  </label>
+  <p id="upload-note" role="status"></p>
+  <ul id="list"></ul>
+</main>
+
+<dialog id="confirm"><form method="dialog">
+  <p id="confirm-text"></p>
+  <div class="row"><button value="no">Keep it</button><button value="yes" class="danger">Delete</button></div>
+</form></dialog>
+<input type="file" id="replace-file" hidden>
+</body>
+</html>
